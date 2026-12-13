@@ -1,0 +1,56 @@
+# Tubular (coaxial wire-in-cylinder) precipitator, DC operation.
+# All quantities are SI.
+
+[geometry]
+kind = "tubular"
+wire_radius = 0.001
+collector_radius = 0.05
+channel_length = 0.2
+nx = 96
+ny = 48
+grid_cluster = 0.7
+wire_roughness = 1.0
+
+[electrical]
+voltage = 30000.0
+polarity = "negative"
+ion_mobility = 1.8e-4
+temperature = 293.15
+pressure = 101325.0
+relative_humidity = 0.45
+kaptzov_tol = 0.005
+kaptzov_max_iter = 16
+
+[flow]
+inlet_velocity = 0.5
+profile = "uniform"
+turbulence = "smagorinsky"
+max_time = 1.2
+max_steps = 6000
+n_outer = 2
+interior_steps_per_outer = 1200
+
+[particles]
+count = 1600
+density = 1800.0
+radius_min = 1.0e-7
+radius_max = 2.0e-5
+distribution = "lognormal"
+geometric_std = 2.5
+bins = 8
+relative_permittivity = 3.0
+field_charging = true
+diffusion_charging = true
+brownian = true
+turbulent_dispersion = true
+inlet_mass_concentration = 1.0
+max_time_factor = 3.0
+
+[operation]
+mode = "dc"
+
+[numerics]
+seed = 42
+save_fields = true
+field_stride = 1
+max_result_particles = 140

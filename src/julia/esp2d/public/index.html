@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP2D — Electrostatic Precipitator Simulator</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark">ESP<span>2D</span></div>
+      <div>
+        <h1>Electrostatic Precipitator Simulator</h1>
+        <p class="sub">Corona · ion wind · particle charging · collection efficiency</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="server-status" class="badge badge-muted">connecting</span>
+      <button id="btn-reset" class="btn btn-ghost" type="button">Reset defaults</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel sidebar">
+      <div class="panel-head">
+        <h2>Configuration</h2>
+        <select id="preset" class="select compact" title="Load a preset">
+          <option value="">Presets…</option>
+          <option value="tubular_dc">Tubular · DC</option>
+          <option value="tubular_pulsed">Tubular · pulsed</option>
+          <option value="wire_plate_dc">Wire–plate · DC</option>
+          <option value="wire_plate_pulsed">Wire–plate · pulsed</option>
+        </select>
+      </div>
+
+      <form id="config-form" autocomplete="off">
+        <details open>
+          <summary>Geometry</summary>
+          <div class="grid2">
+            <label>Type
+              <select id="kind">
+                <option value="tubular">Tubular / coaxial (r–z)</option>
+                <option value="wire_plate">Wire–plate channel (x–y)</option>
+              </select>
+            </label>
+            <label>Wire radius <span class="unit">mm</span>
+              <input id="wire_radius" type="number" step="0.05" min="0.05" value="1.0">
+            </label>
+          </div>
+          <div class="grid2 tubular-only">
+            <label>Collector radius <span class="unit">mm</span>
+              <input id="collector_radius" type="number" step="1" min="5" value="50">
+            </label>
+            <label>Channel length <span class="unit">mm</span>
+              <input id="channel_length" type="number" step="10" min="10" value="200">
+            </label>
+          </div>
+          <div class="grid2 wire-only hidden">
+            <label>Channel height <span class="unit">mm</span>
+              <input id="channel_height" type="number" step="5" min="5" value="100">
+            </label>
+            <label>Channel length <span class="unit">mm</span>
+              <input id="wp_channel_length" type="number" step="10" min="10" value="200">
+            </label>
+          </div>
+          <label class="wire-only hidden">Wire positions x <span class="unit">mm, comma separated</span>
+            <input id="wire_positions" type="text" value="50, 100, 150">
+          </label>
+          <div class="grid2">
+            <label>Axial cells nx
+              <input id="nx" type="number" step="8" min="16" max="512" value="96">
+            </label>
+            <label>Radial / transverse cells ny
+              <input id="ny" type="number" step="8" min="16" max="512" value="48">
+            </label>
+          </div>
+          <label>Grid clustering near electrodes <output id="grid_cluster_out">0.70</output>
+            <input id="grid_cluster" type="range" min="0" max="1" step="0.05" value="0.7">
+          </label>
+        </details>
+
+        <details open>
+          <summary>Electrical</summary>
+          <div class="grid2">
+            <label>Voltage <span class="unit">kV</span>
+              <input id="voltage" type="number" step="0.5" min="0" value="30">
+            </label>
+            <label>Polarity
+              <select id="polarity">
+                <option value="negative">Negative corona</option>
+                <option value="positive">Positive corona</option>
+              </select>
+            </label>
+          </div>
+          <div class="grid2">
+            <label>Ion mobility <span class="unit">×10⁻⁴ m²/Vs</span>
+              <input id="ion_mobility" type="number" step="0.01" value="1.8">
+            </label>
+            <label>Temperature <span class="unit">K</span>
+              <input id="temperature" type="number" step="1" value="293.15">
+            </label>
+          </div>
+          <div class="grid2">
+            <label>Pressure <span class="unit">Pa</span>
+              <input id="pressure" type="number" step="100" value="101325">
+            </label>
+            <label>Rel. humidity
+              <input id="relative_humidity" type="number" step="0.05" min="0" max="1" value="0.45">
+            </label>
+          </div>
+          <div class="grid2">
+            <label>Wire roughness
+              <input id="wire_roughness" type="number" step="0.05" min="1" value="1.0">
+            </label>
+            <label>Kaptzov tolerance
+              <input id="kaptzov_tol" type="number" step="0.001" min="0.001" value="0.005">
+            </label>
+          </div>
+          <label class="check"><input id="space_charge" type="checkbox" checked> Include ion space charge</label>
+        </details>
+
+        <details open>
+          <summary>Flow &amp; ion wind</summary>
+          <div class="grid2">
+            <label>Inlet velocity <span class="unit">m/s</span>
+              <input id="inlet_velocity" type="number" step="0.05" min="0" value="0.5">
+            </label>
+            <label>Profile
+              <select id="profile">
+                <option value="uniform">Uniform</option>
+                <option value="parabolic">Parabolic</option>
+              </select>
+            </label>
+          </div>
+          <div class="grid2">
+            <label>Turbulence
+              <select id="turbulence">
+                <option value="smagorinsky">Smagorinsky LES</option>
+                <option value="none">Laminar</option>
+              </select>
+            </label>
+            <label>Simulated flow time <span class="unit">s</span>
+              <input id="max_time" type="number" step="0.1" min="0.05" value="1.2">
+            </label>
+          </div>
+          <div class="grid2">
+            <label>Outer EHD iterations
+              <input id="n_outer" type="number" step="1" min="1" max="6" value="2">
+            </label>
+            <label>Flow steps / iteration
+              <input id="interior_steps_per_outer" type="number" step="100" min="100" value="1200">
+            </label>
+          </div>
+        </details>
+
+        <details>
+          <summary>Particles</summary>
+          <div class="grid2">
+            <label>Number of particles
+              <input id="count" type="number" step="100" min="100" max="10000" value="1600">
+            </label>
+            <label>Size bins
+              <input id="bins" type="number" step="1" min="3" max="24" value="8">
+            </label>
+          </div>
+          <div class="grid2">
+            <label>Radius min <span class="unit">µm</span>
+              <input id="radius_min_um" type="number" step="0.01" min="0.01" value="0.1">
+            </label>
+            <label>Radius max <span class="unit">µm</span>
+              <input id="radius_max_um" type="number" step="1" min="0.1" value="20">
+            </label>
+          </div>
+          <div class="grid2">
+            <label>Distribution
+              <select id="distribution">
+                <option value="lognormal">Log-normal</option>
+                <option value="uniform">Uniform</option>
+                <option value="monodisperse">Monodisperse</option>
+              </select>
+            </label>
+            <label>Geometric σ
+              <input id="geometric_std" type="number" step="0.1" min="1" value="2.5">
+            </label>
+          </div>
+          <div class="grid2">
+            <label>Particle density <span class="unit">kg/m³</span>
+              <input id="particle_density" type="number" step="100" min="100" value="1800">
+            </label>
+            <label>Relative permittivity
+              <input id="relative_permittivity" type="number" step="0.1" min="1" value="3">
+            </label>
+          </div>
+          <div class="grid2">
+            <label>Inlet concentration <span class="unit">g/m³</span>
+              <input id="inlet_mass_concentration" type="number" step="0.1" min="0" value="1">
+            </label>
+            <label>Tracking time factor
+              <input id="max_time_factor" type="number" step="0.5" min="0.5" value="3">
+            </label>
+          </div>
+          <label class="check"><input id="field_charging" type="checkbox" checked> Field charging (Pauthenier)</label>
+          <label class="check"><input id="diffusion_charging" type="checkbox" checked> Diffusion charging</label>
+          <label class="check"><input id="brownian" type="checkbox" checked> Brownian motion</label>
+          <label class="check"><input id="turbulent_dispersion" type="checkbox" checked> Turbulent dispersion</label>
+          <label class="check"><input id="image_force" type="checkbox"> Image force</label>
+          <label class="check"><input id="saffman_lift" type="checkbox"> Saffman lift</label>
+          <div class="grid2">
+            <label>Reentrainment probability
+              <input id="reentrainment" type="number" step="0.01" min="0" max="1" value="0">
+            </label>
+            <label>Initial charge
+              <select id="initial_charge">
+                <option value="zero">Zero</option>
+                <option value="equilibrium">Field equilibrium</option>
+              </select>
+            </label>
+          </div>
+        </details>
+
+        <details>
+          <summary>Pulse operation</summary>
+          <label>Mode
+            <select id="mode">
+              <option value="dc">DC</option>
+              <option value="pulsed">Pulsed</option>
+            </select>
+          </label>
+          <div class="grid2 pulse-only hidden">
+            <label>Frequency <span class="unit">Hz</span>
+              <input id="pulse_frequency" type="number" step="0.5" min="0.1" value="5">
+            </label>
+            <label>Duty cycle
+              <input id="duty_cycle" type="number" step="0.05" min="0.01" max="1" value="0.4">
+            </label>
+          </div>
+          <div class="grid2 pulse-only hidden">
+            <label>Periods tracked
+              <input id="n_periods" type="number" step="1" min="1" value="3">
+            </label>
+            <label>Off voltage fraction
+              <input id="off_voltage_fraction" type="number" step="0.05" min="0" max="1" value="0">
+            </label>
+          </div>
+        </details>
+
+        <div class="run-row">
+          <button id="btn-run" class="btn btn-primary" type="button">Run simulation</button>
+          <button id="btn-validate" class="btn btn-ghost" type="button">Validate</button>
+        </div>
+        <p class="hint">The run is executed asynchronously; the page polls progress and renders the result when ready.</p>
+      </form>
+    </aside>
+
+    <section class="panel results">
+      <div class="progress-wrap">
+        <div class="progress-meta">
+          <span id="stage">idle</span>
+          <span id="progress-text">ready</span>
+        </div>
+        <div class="progress"><div id="progress-bar" class="progress-bar"></div></div>
+      </div>
+
+      <div id="summary" class="cards">
+        <div class="card"><span class="card-label">Corona current</span><span id="m-current" class="card-value">—</span><span class="card-sub">A or A/m</span></div>
+        <div class="card"><span class="card-label">Current density</span><span id="m-j" class="card-value">—</span><span class="card-sub">A/m²</span></div>
+        <div class="card"><span class="card-label">Power</span><span id="m-power" class="card-value">—</span><span class="card-sub">W or W/m</span></div>
+        <div class="card"><span class="card-label">Efficiency (mass)</span><span id="m-eff" class="card-value">—</span><span class="card-sub">collected fraction</span></div>
+        <div class="card"><span class="card-label">Outlet concentration</span><span id="m-out" class="card-value">—</span><span class="card-sub">g/m³</span></div>
+        <div class="card"><span class="card-label">Max gas velocity</span><span id="m-vel" class="card-value">—</span><span class="card-sub">m/s</span></div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="fields" type="button">Fields</button>
+        <button class="tab" data-tab="particles" type="button">Particles</button>
+        <button class="tab" data-tab="efficiency" type="button">Efficiency</button>
+        <button class="tab" data-tab="diagnostics" type="button">Diagnostics</button>
+      </div>
+
+      <div id="tab-fields" class="tab-panel active">
+        <div class="canvas-toolbar">
+          <label>Field
+            <select id="field-select">
+              <option value="Emag">|E| (V/m)</option>
+              <option value="rho">Ion space charge ρ (C/m³)</option>
+              <option value="phi">Potential φ (V)</option>
+              <option value="umag">Gas speed |u| (m/s)</option>
+            </select>
+          </label>
+          <label class="check inline"><input id="show-particles" type="checkbox" checked> Particles</label>
+          <label class="check inline"><input id="show-traj" type="checkbox" checked> Trajectories</label>
+        </div>
+        <div class="canvas-box">
+          <canvas id="field-canvas"></canvas>
+        </div>
+        <div class="legend">
+          <span id="legend-min">—</span>
+          <div id="legend-bar" class="legend-bar"></div>
+          <span id="legend-max">—</span>
+        </div>
+      </div>
+
+      <div id="tab-particles" class="tab-panel">
+        <div class="canvas-box">
+          <canvas id="particle-canvas"></canvas>
+        </div>
+        <div class="particle-legend">
+          <span><i class="dot dot-active"></i> in flight</span>
+          <span><i class="dot dot-collected"></i> collected</span>
+          <span><i class="dot dot-escaped"></i> escaped</span>
+        </div>
+      </div>
+
+      <div id="tab-efficiency" class="tab-panel">
+        <div class="canvas-box">
+          <canvas id="eff-canvas"></canvas>
+        </div>
+      </div>
+
+      <div id="tab-diagnostics" class="tab-panel">
+        <div id="diagnostics" class="diagnostics">
+          <p class="muted">Run a simulation to see diagnostics.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

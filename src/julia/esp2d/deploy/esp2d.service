@@ -1,0 +1,40 @@
+[Unit]
+Description=ESP2D electrostatic precipitator simulator
+Documentation=file:///opt/esp2d/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=esp
+Group=esp
+WorkingDirectory=/opt/esp2d
+
+# Julia must not compete with itself: one thread per core is enough for the
+# physics, and nested BLAS threads only make the 2-core case worse.
+Environment=JULIA_DEPOT_PATH=/var/lib/esp2d/depot
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=ESP2D_HOST=127.0.0.1
+Environment=ESP2D_PORT=8081
+# Raise this on a 4 GB box or larger.
+Environment=ESP2D_MAX_JOBS=1
+
+ExecStart=/usr/bin/julia --project=/opt/esp2d --threads=auto /opt/esp2d/bin/server.jl
+
+# A crashed simulator must not leave the site dark.
+Restart=always
+RestartSec=5
+
+# Last line of defence on a small box: raise or drop this to match the VPS.
+MemoryMax=2G
+TasksMax=512
+
+# The service only reads its own tree and writes its own depot.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/lib/esp2d
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,61 @@
+# Wire-plate channel, pulsed operation.
+# The pulse model is quasi-static: the corona on/off states are solved to
+# convergence and blended over the duty cycle.  Ion transit (~0.1 ms) is much
+# faster than practical pulse periods (milliseconds to tens of milliseconds).
+
+[geometry]
+kind = "wire_plate"
+wire_radius = 0.001
+channel_height = 0.1
+channel_length = 0.24
+wire_positions = [0.06, 0.12, 0.18]
+nx = 128
+ny = 96
+grid_cluster = 0.75
+wire_roughness = 1.0
+
+[electrical]
+voltage = 32000.0
+polarity = "negative"
+ion_mobility = 1.8e-4
+temperature = 293.15
+pressure = 101325.0
+kaptzov_tol = 0.005
+
+[flow]
+inlet_velocity = 0.6
+profile = "uniform"
+turbulence = "smagorinsky"
+max_time = 1.0
+max_steps = 6000
+n_outer = 2
+interior_steps_per_outer = 1200
+
+[particles]
+count = 1800
+density = 1800.0
+radius_min = 1.0e-7
+radius_max = 2.0e-5
+distribution = "lognormal"
+geometric_std = 2.5
+bins = 10
+relative_permittivity = 3.0
+field_charging = true
+diffusion_charging = true
+brownian = true
+turbulent_dispersion = true
+inlet_mass_concentration = 1.0
+max_time_factor = 2.5
+
+[operation]
+mode = "pulsed"
+pulse_frequency = 5.0
+duty_cycle = 0.4
+n_periods = 3.0
+off_voltage_fraction = 0.0
+
+[numerics]
+seed = 42
+save_fields = true
+field_stride = 1
+max_result_particles = 140
