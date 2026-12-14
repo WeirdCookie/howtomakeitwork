@@ -11,7 +11,19 @@ const state = {
   toastTimer: null,
   resizeTimer: null,
   activeTab: "fields",
+  preview: null,
+  previewTimer: null,
+  previewSeq: 0,
+  resultDirty: false,
+  dataVersion: 0,
+  heatmap: { sig: "", off: null, scale: null },
+  trajPaths: [],
+  trajVersion: -1,
+  anim: { phase: 0, last: 0, enabled: true },
 };
+
+// Debug handle, reachable from the browser console and from the UI tests.
+window.esp2d = state;
 
 const TAU = Math.PI * 2;
 const CMAP_STOPS = [
@@ -412,10 +424,16 @@ function layoutCanvas(canvas, res, maxPlotH = 560) {
   const cssW = plotW + margins.left + margins.right;
   const cssH = plotH + margins.top + margins.bottom;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pxW = Math.round(cssW * dpr);
+  const pxH = Math.round(cssH * dpr);
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
-  canvas.width = Math.round(cssW * dpr);
-  canvas.height = Math.round(cssH * dpr);
+  // Reassigning canvas.width clears and reallocates the backing store, so only
+  // do it when the size actually changed; the animation redraws every frame.
+  if (canvas.width !== pxW || canvas.height !== pxH) {
+    canvas.width = pxW;
+    canvas.height = pxH;
+  }
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
@@ -516,9 +534,12 @@ function computeScale(key, values, solid) {
   };
 }
 
-function drawFieldImage(ctx, res, plot, key, alpha = 1) {
-  const f = res.fields;
-  if (!f || !f[key] || !f.nx || !f.ny) return null;
+function fieldHeatmap(source, key) {
+  const f = source && source.fields;
+  if (!f || !f[key] || !f.nx || !f.ny) return { off: null, scale: null };
+  const sig = `${source.kind || "result"}|${key}|${f.nx}x${f.ny}|${state.dataVersion}`;
+  if (state.heatmap.sig === sig && state.heatmap.off) return state.heatmap;
+
   const nx = f.nx;
   const ny = f.ny;
   const values = f[key];
@@ -550,44 +571,50 @@ function drawFieldImage(ctx, res, plot, key, alpha = 1) {
     }
   }
   octx.putImageData(img, 0, 0);
+  state.heatmap = { sig, off, scale };
+  return state.heatmap;
+}
+
+function drawFieldImage(ctx, source, plot, key, alpha = 1) {
+  const hm = fieldHeatmap(source, key);
+  if (!hm.off) return null;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(off, plot.x, plot.y, plot.w, plot.h);
+  ctx.drawImage(hm.off, plot.x, plot.y, plot.w, plot.h);
   ctx.restore();
-  return scale;
+  return hm.scale;
 }
 
-function drawParticles(ctx, res, layout) {
-  const particles = res.particles && res.particles.particles;
-  if (!Array.isArray(particles)) return;
+function drawStaticTrajectories(ctx, res, layout) {
+  if (!res || !res.particles || !Array.isArray(res.particles.trajectories)) return;
+  if (!$("show-traj") || !$("show-traj").checked) return;
   const { sx, sy } = layout;
-  const showTraj = $("show-traj").checked;
-  const showParticles = $("show-particles").checked;
-
-  if (showParticles && showTraj && Array.isArray(res.particles.trajectories)) {
-    ctx.save();
-    ctx.strokeStyle = "rgba(90, 169, 255, 0.22)";
-    ctx.lineWidth = 1;
-    for (const traj of res.particles.trajectories) {
-      if (!Array.isArray(traj) || traj.length < 2) continue;
-      ctx.beginPath();
-      for (let k = 0; k < traj.length; k++) {
-        const px = sx(traj[k].x1);
-        const py = sy(traj[k].x2);
-        if (k === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
+  ctx.save();
+  ctx.strokeStyle = "rgba(90, 169, 255, 0.22)";
+  ctx.lineWidth = 1;
+  for (const traj of res.particles.trajectories) {
+    if (!Array.isArray(traj) || traj.length < 2) continue;
+    ctx.beginPath();
+    for (let k = 0; k < traj.length; k++) {
+      const px = sx(traj[k].x1);
+      const py = sy(traj[k].x2);
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
     }
-    ctx.restore();
+    ctx.stroke();
   }
+  ctx.restore();
+}
 
-  if (!showParticles) return;
+function drawEndpoints(ctx, res, layout) {
+  const particles = res && res.particles && res.particles.particles;
+  if (!Array.isArray(particles) || !$("show-particles").checked) return;
+  const { sx, sy } = layout;
   const groups = [
-    { status: 2, color: "#61758a", size: 1.4, alpha: 0.55 },
-    { status: 1, color: "#ffb454", size: 1.8, alpha: 0.9 },
-    { status: 0, color: "#38d6c4", size: 2.1, alpha: 1.0 },
+    { status: 2, color: "#61758a", size: 1.4, alpha: 0.45 },
+    { status: 1, color: "#ffb454", size: 1.8, alpha: 0.75 },
+    { status: 0, color: "#38d6c4", size: 2.1, alpha: 0.9 },
   ];
   for (const group of groups) {
     ctx.save();
@@ -604,6 +631,64 @@ function drawParticles(ctx, res, layout) {
     ctx.fill();
     ctx.restore();
   }
+}
+
+/* ------------------------------------------------------- trajectory playback */
+
+function buildTrajPaths(res) {
+  if (!res || !res.particles || !Array.isArray(res.particles.trajectories)) {
+    return [];
+  }
+  const out = [];
+  for (const traj of res.particles.trajectories) {
+    if (!Array.isArray(traj) || traj.length < 2) continue;
+    const pts = traj.map((p) => [p.x1, p.x2]);
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0],
+                                       pts[i][1] - pts[i - 1][1]));
+    }
+    const total = cum[cum.length - 1];
+    if (total > 0) out.push({ pts, cum, total });
+  }
+  return out;
+}
+
+function pointAt(path, frac) {
+  const target = Math.max(0, Math.min(1, frac)) * path.total;
+  const cum = path.cum;
+  let lo = 0;
+  let hi = cum.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cum[mid] <= target) lo = mid;
+    else hi = mid;
+  }
+  const seg = cum[hi] - cum[lo];
+  const t = seg > 0 ? (target - cum[lo]) / seg : 0;
+  const a = path.pts[lo];
+  const b = path.pts[hi];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+function drawAnimatedParticles(ctx, layout) {
+  if (!state.anim.enabled || !state.trajPaths.length) return false;
+  if (!$("show-particles") || !$("show-particles").checked) return false;
+  const { sx, sy } = layout;
+  const frac = Math.min(1, state.anim.phase);
+  ctx.save();
+  ctx.fillStyle = "#38d6c4";
+  ctx.beginPath();
+  for (const path of state.trajPaths) {
+    const [x1, x2] = pointAt(path, frac);
+    const px = sx(x1);
+    const py = sy(x2);
+    ctx.moveTo(px + 1.9, py);
+    ctx.arc(px, py, 1.9, 0, TAU);
+  }
+  ctx.fill();
+  ctx.restore();
+  return true;
 }
 
 function drawWires(ctx, res, layout) {
@@ -704,51 +789,103 @@ function renderMetrics(res) {
   $("m-vel").nextElementSibling.textContent = "m/s max gas speed";
 }
 
-function renderFields(res) {
-  const canvas = $("field-canvas");
-  if (!res || !res.fields) {
-    drawPlaceholder(canvas, "Run a simulation to render fields");
-    return;
+function displaySource() {
+  const wantPreview = state.preview && (state.resultDirty || !state.result);
+  if (wantPreview) {
+    return {
+      kind: "preview",
+      fields: state.preview.fields,
+      grid: state.preview.grid,
+      config: state.preview.config,
+      corona: state.preview.corona,
+    };
   }
-  const key = $("field-select").value;
-  const layout = layoutCanvas(canvas, res, 560);
-  const { ctx, plot } = layout;
-  ctx.fillStyle = "#070b10";
-  ctx.fillRect(plot.x, plot.y, plot.w, plot.h);
-  const scale = drawFieldImage(ctx, res, plot, key, 1);
-  drawParticles(ctx, res, layout);
-  const axisym = res.config.geometry.kind === "tubular";
-  drawAxes(
-    ctx,
-    layout,
-    res,
-    axisym ? "z (mm)" : "x (mm)",
-    axisym ? "r (mm)" : "y (mm)"
-  );
+  if (state.result) {
+    return {
+      kind: "result",
+      fields: state.result.fields,
+      grid: state.result.grid,
+      config: state.result.config,
+      corona: state.result.corona,
+    };
+  }
+  return null;
+}
 
-  if (scale) {
-    const lo = scale.fromT(scale.lo);
-    const hi = scale.fromT(scale.hi);
-    if (key === "rho") {
-      $("legend-min").textContent = `0`;
-      $("legend-max").textContent = `${fmt(hi)} C/m³`;
-    } else if (key === "phi") {
-      $("legend-min").textContent = `${fmt(scale.lo)} V`;
-      $("legend-max").textContent = `${fmt(scale.hi)} V`;
-    } else if (key === "Emag") {
-      $("legend-min").textContent = `${fmt(lo)} V/m`;
-      $("legend-max").textContent = `${fmt(hi)} V/m`;
-    } else {
-      $("legend-min").textContent = `${fmt(lo)} m/s`;
-      $("legend-max").textContent = `${fmt(hi)} m/s`;
-    }
+function particlesFor(source) {
+  const r = state.result;
+  if (!r || !r.particles) return null;
+  if (source.kind === "result") return r;
+  // A preview has its own grid; only reuse the last run's particles when the
+  // physical domain still matches, otherwise they would sit in the wrong place.
+  const sg = source.grid;
+  const rg = r.grid;
+  const close = (a, b) =>
+    Math.abs(a - b) <= 1e-6 + 1e-3 * Math.max(Math.abs(a), Math.abs(b));
+  const same = close(sg.x1max, rg.x1max) &&
+               close(sg.x2min, rg.x2min) &&
+               close(sg.x2max, rg.x2max);
+  return same ? r : null;
+}
+
+function updateLegend(key, scale) {
+  if (!scale) return;
+  const lo = scale.fromT(scale.lo);
+  const hi = scale.fromT(scale.hi);
+  if (key === "rho") {
+    $("legend-min").textContent = "0";
+    $("legend-max").textContent = `${fmt(hi)} C/m³`;
+  } else if (key === "phi") {
+    $("legend-min").textContent = `${fmt(scale.lo)} V`;
+    $("legend-max").textContent = `${fmt(scale.hi)} V`;
+  } else if (key === "Emag") {
+    $("legend-min").textContent = `${fmt(lo)} V/m`;
+    $("legend-max").textContent = `${fmt(hi)} V/m`;
+  } else {
+    $("legend-min").textContent = `${fmt(lo)} m/s`;
+    $("legend-max").textContent = `${fmt(hi)} m/s`;
   }
 }
 
-function renderParticles(res) {
+function renderFieldsFrame() {
+  const canvas = $("field-canvas");
+  const source = displaySource();
+  if (!source || !source.fields) {
+    drawPlaceholder(canvas, state.running || state.preview
+      ? "computing preview…"
+      : "Run a simulation to render fields");
+    return;
+  }
+  const key = $("field-select").value;
+  const layout = layoutCanvas(canvas, source, 560);
+  const { ctx, plot } = layout;
+  ctx.fillStyle = "#070b10";
+  ctx.fillRect(plot.x, plot.y, plot.w, plot.h);
+  const scale = drawFieldImage(ctx, source, plot, key, 1);
+  const overlay = particlesFor(source);
+  if (overlay) {
+    drawStaticTrajectories(ctx, overlay, layout);
+    drawEndpoints(ctx, overlay, layout);
+  }
+  drawAnimatedParticles(ctx, layout);
+  const axisym = source.config.geometry.kind === "tubular";
+  drawAxes(ctx, layout, source,
+           axisym ? "z (mm)" : "x (mm)",
+           axisym ? "r (mm)" : "y (mm)");
+  updateLegend(key, scale);
+}
+
+function renderFields() {
+  renderFieldsFrame();
+}
+
+function renderParticlesFrame() {
   const canvas = $("particle-canvas");
+  const res = state.result;
   if (!res || !res.particles) {
-    drawPlaceholder(canvas, "Run a simulation to render particles");
+    drawPlaceholder(canvas, state.running
+      ? "tracking particles…"
+      : "Run a simulation to render particles");
     return;
   }
   const layout = layoutCanvas(canvas, res, 560);
@@ -757,15 +894,34 @@ function renderParticles(res) {
   ctx.fillRect(plot.x, plot.y, plot.w, plot.h);
   drawFieldImage(ctx, res, plot, "umag", 0.34);
   drawWires(ctx, res, layout);
-  drawParticles(ctx, res, layout);
+  drawStaticTrajectories(ctx, res, layout);
+  drawEndpoints(ctx, res, layout);
+  drawAnimatedParticles(ctx, layout);
   const axisym = res.config.geometry.kind === "tubular";
-  drawAxes(
-    ctx,
-    layout,
-    res,
-    axisym ? "z (mm)" : "x (mm)",
-    axisym ? "r (mm)" : "y (mm)"
-  );
+  drawAxes(ctx, layout, res,
+           axisym ? "z (mm)" : "x (mm)",
+           axisym ? "r (mm)" : "y (mm)");
+}
+
+function renderParticles() {
+  renderParticlesFrame();
+}
+
+/* --------------------------------------------------------------- animation */
+
+function animationLoop(ts) {
+  if (!state.anim.last) state.anim.last = ts;
+  const dt = Math.min(0.1, (ts - state.anim.last) / 1000);
+  state.anim.last = ts;
+  if (!document.hidden && state.anim.enabled && state.trajPaths.length) {
+    // One pass takes ~4.5 s, then hold at the wall for a moment before the
+    // next batch starts at the inlet.
+    state.anim.phase += dt / 4.5;
+    if (state.anim.phase > 1.25) state.anim.phase = 0;
+    if (state.activeTab === "fields") renderFieldsFrame();
+    else if (state.activeTab === "particles") renderParticlesFrame();
+  }
+  requestAnimationFrame(animationLoop);
 }
 
 function renderEfficiency(res) {
@@ -949,16 +1105,64 @@ function renderDiagnostics(res) {
 }
 
 function renderActiveTab() {
-  const res = state.result;
-  if (state.activeTab === "fields") renderFields(res);
-  else if (state.activeTab === "particles") renderParticles(res);
-  else if (state.activeTab === "efficiency") renderEfficiency(res);
+  if (state.activeTab === "fields") renderFields();
+  else if (state.activeTab === "particles") renderParticles();
+  else if (state.activeTab === "efficiency") renderEfficiency(state.result);
 }
 
 function renderAll(res) {
-  renderMetrics(res);
-  renderDiagnostics(res);
+  if (res) {
+    state.result = res;
+    state.resultDirty = false;
+    state.dataVersion++;
+    state.trajPaths = buildTrajPaths(res);
+    state.trajVersion = state.dataVersion;
+    state.anim.last = 0;
+    renderMetrics(res);
+    renderDiagnostics(res);
+  }
   renderActiveTab();
+}
+
+/* ----------------------------------------------------------------- preview */
+
+function schedulePreview() {
+  state.resultDirty = true;
+  if (state.running) return;
+  clearTimeout(state.previewTimer);
+  state.previewTimer = setTimeout(refreshPreview, 320);
+}
+
+function updatePreviewMetrics(res) {
+  const c = res.corona || {};
+  const axisym = res.config.geometry.kind === "tubular";
+  $("m-current").textContent = fmt(c.current, 4);
+  $("m-current").nextElementSibling.textContent =
+    axisym ? "A · coarse preview" : "A/m · coarse preview";
+  $("m-j").textContent = fmt(c.current_density, 4);
+  $("m-j").nextElementSibling.textContent = "A/m² · coarse preview";
+  $("m-power").textContent = fmt(Math.abs(c.power_per_length || 0), 4);
+  $("m-power").nextElementSibling.textContent =
+    axisym ? "W · coarse preview" : "W/m · coarse preview";
+}
+
+async function refreshPreview() {
+  if (state.running) return;
+  const seq = ++state.previewSeq;
+  try {
+    const cfg = buildConfig();
+    const res = await postJSON("/api/preview", { config: cfg });
+    if (seq !== state.previewSeq || state.running) return;
+    state.preview = res;
+    state.dataVersion++;
+    if (!state.result) {
+      updatePreviewMetrics(res);
+      setProgress(0, "preview", "coarse preview · press Run for the full result");
+    }
+    if (state.activeTab === "fields") renderFields();
+  } catch (err) {
+    // A failed preview is not worth a toast; the last image simply stays.
+  }
 }
 
 /* ---------------------------------------------------------------- actions */
@@ -999,7 +1203,6 @@ async function pollJob(id) {
         setBadge("ok", "complete");
         const result = job.result;
         if (!result) throw new Error("job completed without a result");
-        state.result = result;
         setProgress(1, "done", `wall time ${fmt(result.timing && result.timing.wall_seconds, 3)} s`);
         renderAll(result);
         showToast("Simulation complete", "ok");
@@ -1025,6 +1228,8 @@ async function validateConfig() {
     const cfg = buildConfig();
     const out = await postJSON("/api/validate", { config: cfg });
     if (out.config) applyConfig(out.config);
+    state.resultDirty = true;
+    schedulePreview();
     showToast("Configuration is valid.", "ok");
   } catch (err) {
     showToast(err.message, "error");
@@ -1036,6 +1241,8 @@ async function loadDefaultConfig() {
     const cfg = await getJSON("/api/config/default");
     applyConfig(cfg);
     $("preset").value = "";
+    state.resultDirty = true;
+    schedulePreview();
     showToast("Defaults restored.", "ok");
   } catch (err) {
     showToast(`Could not load defaults: ${err.message}`, "error");
@@ -1043,6 +1250,21 @@ async function loadDefaultConfig() {
 }
 
 /* -------------------------------------------------------------------- init */
+
+// Only these inputs change the corona solution, so only these need a new
+// preview.  Particle and flow settings just mark the canvas as stale.
+const PREVIEW_FIELDS = new Set([
+  "kind", "wire_radius", "collector_radius", "channel_height", "channel_length",
+  "wp_channel_length", "wire_positions", "nx", "ny", "grid_cluster",
+  "wire_roughness", "voltage", "polarity", "ion_mobility", "temperature",
+  "pressure", "relative_humidity", "space_charge", "kaptzov_tol",
+]);
+
+function onConfigEdit(event) {
+  const id = event.target && event.target.id;
+  if (!id || PREVIEW_FIELDS.has(id)) schedulePreview();
+  else state.resultDirty = true;
+}
 
 function bindEvents() {
   $("kind").addEventListener("change", syncVisibility);
@@ -1054,11 +1276,25 @@ function bindEvents() {
   $("field-select").addEventListener("change", renderActiveTab);
   $("show-particles").addEventListener("change", renderActiveTab);
   $("show-traj").addEventListener("change", renderActiveTab);
+  if ($("animate")) {
+    $("animate").addEventListener("change", () => {
+      state.anim.enabled = $("animate").checked;
+      state.anim.phase = 0;
+      renderActiveTab();
+    });
+  }
+
+  // Every edit refreshes the coarse electrostatics preview, debounced so a
+  // dragged slider or a typed number does not fire a request per keystroke.
+  $("config-form").addEventListener("input", onConfigEdit);
+  $("config-form").addEventListener("change", onConfigEdit);
 
   $("preset").addEventListener("change", (event) => {
     const key = event.target.value;
     if (!key || !state.presets[key]) return;
     applyConfig(state.presets[key]);
+    state.resultDirty = true;
+    schedulePreview();
     showToast(`Loaded preset “${key.replace(/_/g, " ")}”.`, "ok");
   });
 
@@ -1084,7 +1320,7 @@ async function init() {
   bindEvents();
   syncVisibility();
   updateRangeFill();
-  drawPlaceholder($("field-canvas"), "Run a simulation to render fields");
+  drawPlaceholder($("field-canvas"), "loading preview…");
 
   const [health, defaults, presets] = await Promise.allSettled([
     getJSON("/api/health"),
@@ -1107,6 +1343,11 @@ async function init() {
 
   if (defaults.status === "fulfilled") applyConfig(defaults.value);
   if (presets.status === "fulfilled") state.presets = presets.value;
+
+  // Start the trajectory playback loop and fetch the first coarse preview so
+  // the page shows a working field before anyone clicks anything.
+  requestAnimationFrame(animationLoop);
+  refreshPreview();
 }
 
 document.addEventListener("DOMContentLoaded", init);

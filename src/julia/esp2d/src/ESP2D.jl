@@ -34,6 +34,7 @@ export SimulationConfig, load_config, config_from_dict, validate_config,
        coulomb_force!, solve_flow!, stable_dt, kinetic_energy,
        max_divergence, ParticleCloud, allocate_cloud,
        initialize_particles!, advance_particles!, particle_summary,
-       cunningham_correction, run_simulation, start_server, register_api!
+       cunningham_correction, run_simulation, run_preview, preview_config,
+       start_server, register_api!
 
 end # module

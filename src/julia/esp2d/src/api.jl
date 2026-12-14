@@ -364,6 +364,16 @@ function register_api!()
         end
     end
 
+    @post "/api/preview" function(req)
+        try
+            cfg = _parse_config(req)
+            return _json_response(run_preview(cfg))
+        catch err
+            return _json_response(Dict("status" => "error",
+                             "error" => sprint(showerror, err)), status = 500)
+        end
+    end
+
     @post "/api/simulate" function(req)
         try
             cfg = _parse_config(req)

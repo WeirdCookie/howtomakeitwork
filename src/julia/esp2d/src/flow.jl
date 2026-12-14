@@ -80,9 +80,11 @@ function max_divergence(fields::Fields, grid::Grid2D)
 end
 
 function project_velocity!(fields::Fields, grid::Grid2D, psys::PressureSystem,
-                           cfg::SimulationConfig, dt::Float64)
+                           cfg::SimulationConfig, dt::Float64; rhs = nothing)
     psys.n == 0 && return nothing
-    rhs = zeros(psys.n)
+    if rhs === nothing || length(rhs) != psys.n
+        rhs = zeros(psys.n)
+    end
     for k in 1:psys.n
         i, j = psys.cells[k]
         net = grid.area1[i+1, j] * fields.u1[i+1, j] -
@@ -177,11 +179,18 @@ function _sample_sl(f::AbstractMatrix{Float64},
     return interp_cubic(f, cx, cy, x, y)
 end
 
-function advect_velocity!(fields::Fields, grid::Grid2D, dt::Float64)
+function advect_velocity!(fields::Fields, grid::Grid2D, dt::Float64;
+                          u1n = nothing, u2n = nothing)
     u1 = fields.u1
     u2 = fields.u2
-    u1n = similar(u1)
-    u2n = similar(u2)
+    # The destination buffers are fully overwritten below, so callers can hand
+    # in scratch space and avoid two allocations per time step.
+    if u1n === nothing || size(u1n) != size(u1)
+        u1n = similar(u1)
+    end
+    if u2n === nothing || size(u2n) != size(u2)
+        u2n = similar(u2)
+    end
     # u1 faces
     for j in 1:grid.ny, i in 1:grid.nx+1
         if face_u1_blocked(grid, i, j)
@@ -316,11 +325,16 @@ function _viscous_u2(fields::Fields, grid::Grid2D, i::Int, j::Int,
 end
 
 function diffuse_velocity!(fields::Fields, grid::Grid2D, model,
-                           cfg::SimulationConfig, dt::Float64)
+                           cfg::SimulationConfig, dt::Float64;
+                           u1n = nothing, u2n = nothing)
     u1 = fields.u1
     u2 = fields.u2
-    u1n = similar(u1)
-    u2n = similar(u2)
+    if u1n === nothing || size(u1n) != size(u1)
+        u1n = similar(u1)
+    end
+    if u2n === nothing || size(u2n) != size(u2)
+        u2n = similar(u2)
+    end
     nu0 = model.nu
     for j in 1:grid.ny, i in 1:grid.nx+1
         if face_u1_blocked(grid, i, j)
@@ -427,21 +441,29 @@ function solve_flow!(fields::Fields, grid::Grid2D, cfg::SimulationConfig,
     profile = inlet_profile(grid, cfg)
     f1 = zeros(grid.nx, grid.ny)
     f2 = zeros(grid.nx, grid.ny)
+    # Scratch space reused by every time step.  Allocating these inside the
+    # step functions meant five full-grid allocations per iteration, which is
+    # ~400 MB of garbage over a default run.
+    u1n = similar(fields.u1)
+    u2n = similar(fields.u2)
+    uc = similar(fields.rho_i)
+    vc = similar(fields.rho_i)
+    rhs_p = zeros(psys.n)
     t = 0.0
     step = 0
     ke_old = kinetic_energy(fields, grid)
     step_max = min(cfg.flow.max_steps, max(1, step_budget))
     t_max = min(cfg.flow.max_time, max(1e-9, time_budget))
     while t < t_max && step < step_max
-        compute_nut!(fields, grid, cfg, model)
+        compute_nut!(fields, grid, cfg, model; uc = uc, vc = vc)
         dt = stable_dt(fields, grid, cfg, model)
         coulomb_force!(f1, f2, fields, grid, model)
-        advect_velocity!(fields, grid, dt)
+        advect_velocity!(fields, grid, dt; u1n = u1n, u2n = u2n)
         add_force!(fields, grid, cfg, model, f1, f2, dt)
         apply_flow_bcs!(fields, grid, cfg; profile)
-        diffuse_velocity!(fields, grid, model, cfg, dt)
+        diffuse_velocity!(fields, grid, model, cfg, dt; u1n = u1n, u2n = u2n)
         apply_flow_bcs!(fields, grid, cfg; profile)
-        project_velocity!(fields, grid, psys, cfg, dt)
+        project_velocity!(fields, grid, psys, cfg, dt; rhs = rhs_p)
         # The outlet velocity is the result of the projection; do not replace
         # it by a zero-gradient copy.  Walls and inlet remain prescribed.
         for j in 1:grid.ny

@@ -108,6 +108,7 @@ GET  /api/health              status and thread count
 GET  /api/config/default      the full default config
 GET  /api/presets             the four presets the UI offers
 POST /api/validate            checks a config, returns it normalised
+POST /api/preview            coarse electrostatics only, for live redraw
 POST /api/simulate            runs synchronously, returns the whole result
 POST /api/jobs                starts a job in the background, returns an id
 GET  /api/jobs                list with progress
@@ -210,9 +211,10 @@ two outer iterations):
 | --- | --- |
 | simulation itself | ~8 s |
 | the same configuration again | ~2–5 ms |
+| coarse field preview | ~45 ms tubular, ~160 ms wire-plate |
 | server start | ~17 s without warm-up, ~30 s with it |
 | first job on a freshly started server | ~22 s without warm-up, ~8 s with it |
-| resident memory after warm-up | ~800 MB |
+| resident memory after warm-up | ~700–800 MB |
 
 The warm-up is worth its cost. Starting a Julia service already compiles the
 HTTP stack (~17 s), and the first simulation then compiles the physics on top
@@ -226,6 +228,17 @@ Worth being clear about one thing: a first run of a new configuration still
 takes those ~8 seconds. Nothing in here makes the physics faster, it only stops
 you paying for the same work twice. To make individual runs quicker you have to
 give up resolution — smaller `nx`/`ny`, fewer particles, fewer flow steps.
+
+The dashboard does not make you stare at that. It fetches a coarse preview
+(`/api/preview`, electrostatics only on a ~3000-cell grid) as soon as the page
+loads and again, debounced, whenever an electrical setting changes. The field
+redraws while you drag a slider. The numbers from that preview are marked as
+coarse, because on a grid that small the wire is not fully resolved and the
+current can be off by tens of percent.
+
+Once a full run exists the particle trajectories are played back as a looping
+animation. That costs no compute: the paths are already in the result and the
+browser just interpolates along them.
 
 The cache is bounded (250 MB on a big box, 24 MB on a 2 GB one) so it cannot
 push the process into the OOM killer. Jobs are also capped, one at a time on a

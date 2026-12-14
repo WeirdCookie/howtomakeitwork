@@ -148,14 +148,20 @@ function compute_electric_field!(fields::Fields, grid::Grid2D, V_wire::Float64)
 end
 
 function compute_nut!(fields::Fields, grid::Grid2D, cfg::SimulationConfig,
-                      model)
+                      model; uc = nothing, vc = nothing)
     fill!(fields.nut, 0.0)
     cfg.flow.turbulence == :none && return nothing
     nx, ny = grid.nx, grid.ny
     Cs = cfg.flow.smagorinsky
     nu = model.nu
-    uc = Matrix{Float64}(undef, nx, ny)
-    vc = Matrix{Float64}(undef, nx, ny)
+    # Scratch buffers are reused by the flow driver; allocating two full
+    # matrices per time step dominated the garbage churn of a long run.
+    if uc === nothing || size(uc) != (nx, ny)
+        uc = Matrix{Float64}(undef, nx, ny)
+    end
+    if vc === nothing || size(vc) != (nx, ny)
+        vc = Matrix{Float64}(undef, nx, ny)
+    end
     for j in 1:ny, i in 1:nx
         uc[i, j], vc[i, j] = cell_velocity(fields, grid, i, j)
         if grid.solid[i, j]

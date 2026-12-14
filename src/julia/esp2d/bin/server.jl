@@ -46,6 +46,13 @@ if get(ENV, "ESP2D_WARMUP", "1") != "0"
                                "progress_every" => 100_000),
         ))
         run_simulation(warm)
+        # The dashboard opens with a coarse electrostatics preview, so compile
+        # that path and the JSON encoder too; otherwise the very first visitor
+        # pays ~1.5 s for it.
+        preview_warm = config_from_dict(Dict(
+            "geometry" => Dict("kind" => "tubular", "nx" => 96, "ny" => 48)))
+        preview_result = run_preview(preview_warm)
+        ESP2D._json_response(preview_result)
     end
     println(round(t; digits = 2), " s")
 end

@@ -74,6 +74,65 @@ function _pulse_off_model(model, cfg::SimulationConfig)
 end
 
 """
+    preview_config(cfg; max_cells=3000)
+
+The same electrical setup on a coarser grid, used for the interactive preview.
+The Poisson matrix depends only on the geometry, so a coarse grid gives the
+corona solution in a few tens of milliseconds instead of a full run.
+"""
+function preview_config(cfg::SimulationConfig; max_cells::Int = 3000)
+    g = cfg.geometry
+    cells = g.nx * g.ny
+    cells <= max_cells && return cfg
+    scale = sqrt(max_cells / cells)
+    nx = clamp(round(Int, g.nx * scale), 24, g.nx)
+    ny = clamp(round(Int, g.ny * scale), 16, g.ny)
+    # Even dimensions land on the well-resolved wire configurations far more
+    # often; odd grids can leave the immersed wire with only a few blocked
+    # cells and shift the coarse current by tens of percent.
+    nx = iseven(nx) ? nx : nx + 1
+    ny = iseven(ny) ? ny : ny + 1
+    d = config_to_dict(cfg)
+    d["geometry"] = merge(d["geometry"], Dict("nx" => nx, "ny" => ny))
+    return config_from_dict(d)
+end
+
+"""
+    run_preview(cfg)
+
+Solve only the electrostatics (no ion wind, no particles) and return a small
+result suitable for live redraw.  This is the interactive layer: on a coarse
+grid it takes tens of milliseconds, so the browser can refresh the field while
+a slider is being dragged.
+"""
+function run_preview(cfg::SimulationConfig)
+    pcfg = preview_config(cfg)
+    grid = build_grid(pcfg)
+    model = derive_model(pcfg)
+    fields = allocate_fields(grid)
+    psys = build_poisson_system(grid, pcfg)
+    init_flow!(fields, grid, pcfg)
+    corona = solve_corona!(fields, grid, psys, pcfg, model)
+    return Dict(
+        "status" => "ok",
+        "preview" => true,
+        "config" => config_to_dict(pcfg),
+        "grid" => grid_summary(grid),
+        "model" => Dict(
+            "E_peek" => _safe_number(model.E_peek),
+            "V_wire" => _safe_number(model.V_wire),
+            "rho_gas" => _safe_number(model.rho_gas),
+            "mu_gas" => _safe_number(model.mu_gas),
+            "nu" => _safe_number(model.nu),
+        ),
+        "corona" => corona_summary(corona),
+        "fields" => _field_snapshot(fields, grid, pcfg),
+        "warnings" => _resolution_warnings(grid, pcfg),
+        "timing" => Dict("preview" => true),
+    )
+end
+
+"""
     run_simulation(cfg; progress=nothing)
 
 Run the coupled electrostatic/flow/particle simulation and return a

@@ -252,6 +252,33 @@ end
     @test peak[] >= 1
 end
 
+@testset "interactive preview" begin
+    cfg = config_from_dict(Dict(
+        "geometry" => Dict("kind" => "tubular", "nx" => 96, "ny" => 48)))
+    p = preview_config(cfg)
+    @test p.geometry.nx < cfg.geometry.nx
+    @test p.geometry.ny < cfg.geometry.ny
+    @test iseven(p.geometry.nx) && iseven(p.geometry.ny)
+    # Only the resolution may change; the physics settings must survive.
+    @test p.electrical.voltage == cfg.electrical.voltage
+    @test p.geometry.wire_radius == cfg.geometry.wire_radius
+    @test p.geometry.kind == cfg.geometry.kind
+
+    # A grid already inside the budget is returned unchanged.
+    small = config_from_dict(Dict(
+        "geometry" => Dict("kind" => "tubular", "nx" => 32, "ny" => 24)))
+    @test preview_config(small) === small
+
+    res = run_preview(cfg)
+    @test res["status"] == "ok"
+    @test res["preview"] === true
+    @test res["corona"]["active"]
+    @test res["corona"]["converged"]
+    @test res["fields"]["nx"] == p.geometry.nx
+    @test res["fields"]["ny"] == p.geometry.ny
+    @test length(res["fields"]["phi"]) == res["fields"]["nx"] * res["fields"]["ny"]
+end
+
 @testset "end-to-end simulation" begin
     cfg = config_from_dict(Dict(
         "geometry" => Dict("kind" => "tubular", "nx" => 32, "ny" => 24),

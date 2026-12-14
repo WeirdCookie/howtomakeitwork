@@ -1,0 +1,92 @@
+/* Blueprint design tokens — use these custom properties verbatim. */
+:root {
+  /* Ground: cyanotype blue, darkest at the sheet edge */
+  --bp-bg: #0b1a2b;
+  --bp-bg-panel: #0e2233;
+  --bp-bg-inset: #081422;
+
+  /* Line work */
+  --bp-line: #2b4a66;
+  --bp-line-bright: #4d7ea8;
+
+  /* Ink */
+  --bp-ink: #d7e6f5;
+  --bp-ink-dim: #8fadc7;
+  --bp-ink-faint: #5d7c99;
+
+  /* Functional accents only */
+  --bp-accent: #6fd0e8;        /* active/selected line work */
+  --bp-accent-ok: #64d2a0;     /* converged, done, healthy */
+  --bp-accent-warn: #e8a35c;   /* warning, stale, unsaved */
+  --bp-accent-err: #e87a6f;    /* failed, offline */
+
+  /* Drafting grid */
+  --bp-grid: rgba(77, 126, 168, 0.10);
+  --bp-grid-major: rgba(77, 126, 168, 0.20);
+
+  /* Plot surfaces (canvases) */
+  --bp-plot-bg: #071120;
+
+  /* Type */
+  --bp-font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo,
+    Consolas, "Liberation Mono", monospace;
+  --bp-font-sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system,
+    "Helvetica Neue", Arial, sans-serif;
+
+  /* Geometry: square corners, hairline borders */
+  --bp-radius: 0;
+  --bp-border: 1px solid var(--bp-line);
+  --bp-border-bright: 1px solid var(--bp-line-bright);
+
+  /* Motion: mechanical, never springy */
+  --bp-transition: 120ms linear;
+
+  /* Label styling shared by captions, axis labels, table headers */
+  --bp-label: {
+    font-family: var(--bp-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--bp-ink-dim);
+  };
+}
+
+/* The sheet grid: minor 24px, major 120px. Apply to the page body. */
+.bp-sheet-grid {
+  background-color: var(--bp-bg);
+  background-image:
+    linear-gradient(var(--bp-grid-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bp-grid-major) 1px, transparent 1px),
+    linear-gradient(var(--bp-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bp-grid) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+}
+
+/* Example panel caption: "FIG. 02 — POTENTIAL FIELD" */
+.bp-caption {
+  font-family: var(--bp-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bp-ink-dim);
+}
+
+/* Dimension-line ornament: a label with rules on both sides, used above
+   section headers. Pure decoration, safe to drop. */
+.bp-rule-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--bp-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bp-ink-faint);
+}
+.bp-rule-label::before,
+.bp-rule-label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--bp-line);
+}
