@@ -1,48 +1,91 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>howtomakeit.work — projects</title>
-  <meta name="description" content="Self-coded projects: physics simulations in Julia and small programs in plain C. Source on GitHub.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' fill='%23ffffff' stroke='%231b2cf5'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='15' font-weight='bold' fill='%231b2cf5' text-anchor='middle'%3Eh%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="The personal lab of howtomakeitwork.">
+    <title>howtomakeitwork — Home Lab</title>
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-head">
-    <a class="brand" href="index.html">howtomakeit.work</a>
-    <nav class="nav">
-      <a href="#projects">projects</a>
-      <a href="https://github.com/WeirdCookie/howtomakeitwork">github</a>
-      <span id="lang-switch" class="lang-switch" role="group" aria-label="Language / Sprache">
-        <button type="button" class="lang-btn active" data-lang="de">DE</button>
-        <button type="button" class="lang-btn" data-lang="en">EN</button>
-      </span>
+    <div class="scanlines" aria-hidden="true"></div>
+
+    <header class="site-header">
+        <a class="logo" href="#top" aria-label="Go to the homepage">
+            <span class="logo-mark">⌂</span>
+            <strong>howtomakeitwork</strong>
+        </a>
+
+        <time class="clock" id="clock">00:00:00</time>
+    </header>
+
+    <nav class="main-nav" aria-label="Main navigation">
+        <a class="active" href="#top">Home</a>
+        <a href="#projects">Projects</a>
     </nav>
-  </header>
 
-  <main class="page">
-    <p class="intro">Self-coded projects, collected in one place.</p>
+    <main id="top">
+        <section class="hero">
+            <div class="hero-copy">
+                <p class="eyebrow">Welcome to my digital atelier</p>
+                <h1>I build things until they<br><span>kind of work.</span></h1>
+                <p class="intro">Notes, experiments and small programs from my personal home lab.</p>
+                <a class="button" href="#projects">View projects <span>↓</span></a>
+            </div>
+        </section>
 
-    <h1 id="projects">projects</h1>
+        <div class="content-grid">
+            <section class="projects" id="projects">
+                <div class="section-heading">
+                    <div>
+                        <p class="eyebrow">Current experiments</p>
+                        <h2>Project archive</h2>
+                    </div>
+                    <span class="count">03 ENTRIES</span>
+                </div>
 
-    <!-- to add a project: copy one <li>, add its german text to site.js -->
-    <ul class="projects">
-      <li>
-        <p class="proj-line">
-          <a class="proj-link" href="https://github.com/WeirdCookie/howtomakeitwork/tree/main/src/julia/esp2d">esp2d</a>
-          <span class="year">2026</span>
-        </p>
-        <p class="proj-desc">2D simulation of an electrostatic precipitator: electric field, corona discharge, ion wind and particle collection. Written in Julia, runs in the browser.</p>
-        <p class="tech">julia · poisson · navier–stokes · http api</p>
-      </li>
-    </ul>
-  </main>
+                <div class="project-list">
+                    <a class="project-card" href="#">
+                        <span class="project-number">001</span>
+                        <div class="project-icon cyan">≈</div>
+                        <div class="project-info">
+                            <h3>ESP2D</h3>
+                            <p>2D simulation of electrostatics and particle flow.</p>
+                            <div class="tags"><span>Julia</span><span>Simulation</span></div>
+                        </div>
+                        <span class="arrow">↗</span>
+                    </a>
 
-  <footer class="site-foot">
-    <span>© 2026 howtomakeit.work · hand-typed · no cookies, no analytics</span>
-  </footer>
+                    <a class="project-card" href="#">
+                        <span class="project-number">002</span>
+                        <div class="project-icon yellow">#</div>
+                        <div class="project-info">
+                            <h3>Electrostatic Precipitator</h3>
+                            <p>Configurations and calculations for an air cleaner.</p>
+                            <div class="tags"><span>Julia</span><span>Physics</span></div>
+                        </div>
+                        <span class="arrow">↗</span>
+                    </a>
 
-  <script src="site.js"></script>
+                    <a class="project-card" href="#">
+                        <span class="project-number">003</span>
+                        <div class="project-icon pink">◆</div>
+                        <div class="project-info">
+                            <h3>Minigame</h3>
+                            <p>A small C experiment with graphics and a game loop.</p>
+                            <div class="tags"><span>C</span><span>Game</span></div>
+                        </div>
+                        <span class="arrow">↗</span>
+                    </a>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <footer>
+        <p>© 2026 howtomakeitwork</p>
+    </footer>
+
+    <script src="site.js"></script>
 </body>
 </html>
