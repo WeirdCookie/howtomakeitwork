@@ -353,7 +353,6 @@ footer span { background: var(--yellow); border: 1px solid var(--ink); padding: 
 @media (max-width: 680px) {
     .site-header, .main-nav, main, footer { width: min(100% - 24px, 1120px); }
     .site-header { min-height: 92px; }
-    .status time { display: none; }
     .logo-mark { width: 44px; height: 44px; }
     .logo small { display: none; }
     .main-nav { overflow-x: auto; }
