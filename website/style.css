@@ -345,6 +345,38 @@ footer {
 }
 footer span { background: var(--yellow); border: 1px solid var(--ink); padding: 2px 4px; }
 
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.github-link {
+    width: 46px;
+    height: 46px;
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    border: 2px solid var(--ink);
+    border-radius: 50%;
+    background: var(--white);
+    color: var(--ink);
+    box-shadow: 3px 3px 0 var(--ink);
+    transition: 120ms ease;
+}
+
+.github-link:hover {
+    background: var(--cyan);
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 var(--ink);
+}
+
+.github-link svg {
+    width: 26px;
+    height: 26px;
+    fill: currentColor;
+}
+
 @media (max-width: 820px) {
     .hero { grid-template-columns: 1fr 220px; gap: 28px; }
     .content-grid { grid-template-columns: 1fr 220px; }
