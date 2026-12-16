@@ -1,70 +1,173 @@
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
+/* howtomakeit.work — plain html, plain css, one blue on paper.
+   no framework, no build step, no shadows, no rounded corners.
+   links are underlined, because that is how links used to work. */
+
+:root {
+  --paper: #eef0f4;
+  --ink: #1b2cf5;
+  --ink-soft: #5a6bf7;
+  --ink-faint: #97a2fb;
+  --line-soft: rgba(27, 44, 245, 0.32);
+  --font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo,
+    Consolas, "Liberation Mono", monospace;
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system,
+    "Helvetica Neue", Arial, sans-serif;
+  --transition: 120ms linear;
 }
+
+* { box-sizing: border-box; }
 
 body {
-    background-image: url('background_paper.jpg');
-    background-size: cover;
-    background-position: center center;
-    background-repeat: no-repeat;
-    background-attachment: fixed;
-    background-color: #f5f0e8;
-    min-height: 100vh;
-    color: #3a352f;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.6;
 }
 
-header {
-    text-align:center
-}
+a { color: var(--ink); }
 
-/* Navigation bar in the paper theme */
-.navbar {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.5rem 2rem;
-    padding: 1rem 1.75rem;
-    background: rgba(247, 243, 242, 0.82);
-    border-bottom: 1px solid rgba(58, 53, 47, 0.15);
-    backdrop-filter: blur(6px);
+::selection { background: var(--ink); color: #ffffff; }
+
+/* ----------------------------------------------------------------- header */
+.site-head {
+  max-width: 580px;
+  margin: 0 auto;
+  padding: 36px 20px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
 }
 
 .brand {
-    font-weight: bold;
-    font-size: 1.1rem;
-    letter-spacing: 0.08em;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.brand:hover { text-decoration: underline; }
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
 
-.nav-right, .nav-links {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 1.5rem;
+.nav > a {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+.nav > a:hover { color: var(--ink); text-decoration: underline; }
+
+/* ------------------------------------------------------- language switch */
+.lang-switch {
+  display: inline-flex;
+  border: 1px solid var(--line-soft);
+}
+.lang-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 3px 8px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: color var(--transition);
+}
+.lang-btn + .lang-btn { border-left: 1px solid var(--line-soft); }
+.lang-btn:hover { color: var(--ink); }
+.lang-btn.active { color: var(--ink); text-decoration: underline; }
+.lang-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+/* ------------------------------------------------------------------ page */
+.page {
+  max-width: 580px;
+  margin: 0 auto;
+  padding: 30px 20px 48px;
 }
 
-.nav-links { list-style: none; }
-
-.navbar a {
-    color: #3a352f;
-    text-decoration: none;
-    border-bottom: 1px solid transparent;
-    transition: color 0.2s ease, border-color 0.2s ease;
+.intro {
+  margin: 0 0 30px;
+  font-size: 15px;
+  max-width: 46ch;
 }
 
-.navbar a:hover { color: #8a5a2b; border-bottom-color: #8a5a2b; }
-
-.github {
-    display: flex;
-    align-items: center;
-    line-height: 0;
+h1 {
+  margin: 0 0 14px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
-.github svg { width: 22px; height: 22px; transition: transform 0.2s ease; }
-.github:hover { border-bottom-color: transparent; }
-.github:hover svg { transform: scale(1.12); }
+/* --------------------------------------------------------------- projects */
+.projects {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.projects li { margin-bottom: 26px; }
+
+.proj-line {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.proj-link {
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.proj-link:hover { color: var(--ink-soft); }
+
+.year {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+
+.proj-desc {
+  margin: 4px 0 0;
+  max-width: 62ch;
+}
+
+.tech {
+  margin: 5px 0 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+
+/* ---------------------------------------------------------------- footer */
+.site-foot {
+  max-width: 580px;
+  margin: 0 auto;
+  padding: 16px 20px 40px;
+  border-top: 1px solid var(--line-soft);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------- responsive */
+@media (max-width: 560px) {
+  .site-head { padding-top: 22px; }
+  .page { padding-top: 22px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

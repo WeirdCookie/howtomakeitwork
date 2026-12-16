@@ -19,6 +19,7 @@ const state = {
   heatmap: { sig: "", off: null, scale: null },
   trajPaths: [],
   trajVersion: -1,
+  previewStale: false,
   anim: { phase: 0, last: 0, enabled: true },
 };
 
@@ -38,6 +39,28 @@ const CMAP_STOPS = [
   [220, 86, 70],
 ];
 const LUT = buildLut(256);
+
+// Blueprint palette (paper + electric blue ink). Keep in sync with
+// public/styles.css. Color is functional: blue = structure, green = ok,
+// ochre = warning, red = failed.
+const BP = {
+  line: "#1b2cf5",
+  lineBright: "#1b2cf5",
+  ink: "#1b2cf5",
+  inkDim: "#3d4ff2",
+  inkFaint: "#7480f6",
+  accent: "#1b2cf5",
+  warn: "#b45309",
+  ok: "#0e9f6e",
+  err: "#d64541",
+  plotBg: "#ffffff",
+};
+const MONO = "ui-monospace, SFMono-Regular, Consolas, monospace";
+
+// Mechanical playback only where the user accepts motion at all.
+const REDUCED_MOTION =
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /* ------------------------------------------------------------------ utils */
 
@@ -133,6 +156,384 @@ function roundValue(x, digits = 6) {
   return Math.round(x * f) / f;
 }
 
+/* -------------------------------------------------------------------- i18n */
+
+// The static markup is authored in English; DE maps that source text to
+// German.  Dynamic writes go through t()/setT(), which store the English
+// source (data-en) so a language switch can re-render them.  Composed
+// strings — server progress messages, metric captions — are matched against
+// DE_RULES instead of the plain dictionary.
+let lang = "de";
+try {
+  if (localStorage.getItem("esp2d-lang") === "en") lang = "en";
+} catch {
+  /* storage unavailable: stay with the default */
+}
+
+const DE = {
+  /* document + header */
+  "ESP2D — Electrostatic Precipitator Simulator":
+    "ESP2D — Simulator für elektrostatische Abscheider",
+  "Electrostatic Precipitator": "Elektrostatischer Abscheider",
+  "corona · ion wind · particle charging · collection efficiency":
+    "Corona · Ionenwind · Partikelladung · Abscheidegrad",
+  "sheet 01 · rev 0.1 · 2D solver": "Blatt 01 · rev 0.1 · 2D-Löser",
+  connecting: "verbinde",
+  "Reset defaults": "Standardwerte zurücksetzen",
+
+  /* sidebar: configuration */
+  Configuration: "Konfiguration",
+  "Load a preset": "Voreinstellung laden",
+  "Presets…": "Voreinstellungen…",
+  "Tubular · DC": "Rohr · DC",
+  "Tubular · pulsed": "Rohr · gepulst",
+  "Wire–plate · DC": "Draht–Platte · DC",
+  "Wire–plate · pulsed": "Draht–Platte · gepulst",
+  Geometry: "Geometrie",
+  Type: "Typ",
+  "Tubular / coaxial (r–z)": "Rohr / koaxial (r–z)",
+  "Wire–plate channel (x–y)": "Draht–Platte-Kanal (x–y)",
+  "Wire radius": "Drahtradius",
+  "Collector radius": "Sammelradius",
+  "Channel length": "Kanallänge",
+  "Channel height": "Kanalhöhe",
+  "Wire positions x": "Drahtpositionen x",
+  "mm, comma separated": "mm, komma-getrennt",
+  "Axial cells nx": "Axiale Zellen nx",
+  "Radial / transverse cells ny": "Radiale / transversale Zellen ny",
+  "Grid clustering near electrodes": "Gitterverdichtung an den Elektroden",
+  Electrical: "Elektrik",
+  Voltage: "Spannung",
+  Polarity: "Polarität",
+  "Negative corona": "Negative Korona",
+  "Positive corona": "Positive Korona",
+  "Ion mobility": "Ionenbeweglichkeit",
+  Temperature: "Temperatur",
+  Pressure: "Druck",
+  "Rel. humidity": "Rel. Feuchte",
+  "Wire roughness": "Drahtrauheit",
+  "Kaptzov tolerance": "Kaptzov-Toleranz",
+  "Include ion space charge": "Ionische Raumladung einbeziehen",
+
+  /* sidebar: flow */
+  "Flow & ion wind": "Strömung & Ionenwind",
+  "Inlet velocity": "Einlassgeschwindigkeit",
+  Profile: "Profil",
+  Uniform: "Gleichmäßig",
+  Parabolic: "Parabolisch",
+  Turbulence: "Turbulenz",
+  "Smagorinsky LES": "Smagorinsky-LES",
+  Laminar: "Laminar",
+  "Simulated flow time": "Simulierte Strömungszeit",
+  "Outer EHD iterations": "Äußere EHD-Iterationen",
+  "Flow steps / iteration": "Strömungsschritte / Iteration",
+
+  /* sidebar: particles */
+  Particles: "Partikel",
+  "Number of particles": "Anzahl Partikel",
+  "Size bins": "Größenklassen",
+  "Radius min": "Radius min",
+  "Radius max": "Radius max",
+  Distribution: "Verteilung",
+  "Log-normal": "Log-normal",
+  Monodisperse: "Monodispers",
+  "Geometric σ": "Geometrisches σ",
+  "Particle density": "Partikeldichte",
+  "Relative permittivity": "Relative Permittivität",
+  "Inlet concentration": "Eintrittskonzentration",
+  "Tracking time factor": "Verfolgungszeitfaktor",
+  "Field charging (Pauthenier)": "Feldladung (Pauthenier)",
+  "Diffusion charging": "Diffusionsladung",
+  "Brownian motion": "Brownsche Bewegung",
+  "Turbulent dispersion": "Turbulente Dispersion",
+  "Image force": "Bildkraft",
+  "Saffman lift": "Saffman-Auftrieb",
+  "Reentrainment probability": "Re-Eintrag-Wahrscheinlichkeit",
+  "Initial charge": "Anfangsladung",
+  Zero: "Null",
+  "Field equilibrium": "Feldequilibrium",
+
+  /* sidebar: pulse + run */
+  "Pulse operation": "Pulsbetrieb",
+  Mode: "Modus",
+  Pulsed: "Gepulst",
+  Frequency: "Frequenz",
+  "Duty cycle": "Taktverhältnis",
+  "Periods tracked": "Erfasste Perioden",
+  "Off voltage fraction": "Anteil Spannung aus",
+  "Run simulation": "Simulation starten",
+  "Running…": "Läuft…",
+  Validate: "Prüfen",
+  "The run is executed asynchronously; the page polls progress and renders the result when ready.":
+    "Der Lauf wird asynchron ausgeführt; die Seite fragt den Fortschritt ab und zeigt das Ergebnis, sobald es fertig ist.",
+
+  /* results: header + cards */
+  Results: "Ergebnisse",
+  "no run yet": "noch kein Lauf",
+  idle: "inaktiv",
+  ready: "bereit",
+  "Corona current": "Corona-Strom",
+  "Current density": "Stromdichte",
+  Power: "Leistung",
+  "Efficiency (mass)": "Effizienz (Masse)",
+  "Outlet concentration": "Auslasskonzentration",
+  "Max gas velocity": "Max. Gasgeschwindigkeit",
+  "A or A/m": "A oder A/m",
+  "collected fraction": "gesammelter Anteil",
+  "W or W/m": "W oder W/m",
+
+  /* tabs + field toolbar */
+  Fields: "Felder",
+  Efficiency: "Effizienz",
+  Diagnostics: "Diagnose",
+  Field: "Feld",
+  "Ion space charge ρ (C/m³)": "Ionische Raumladung ρ (C/m³)",
+  "Gas speed |u| (m/s)": "Gasgeschwindigkeit |u| (m/s)",
+  Trajectories: "Trajektorien",
+  Animate: "Animieren",
+
+  /* figure captions + particle legend */
+  "field map": "Feldkarte",
+  "particle tracks": "Partikelbahnen",
+  "grade efficiency": "Klasseneffizienz",
+  "diagnostic record": "Diagnoseprotokoll",
+  "in flight": "in Flug",
+  collected: "gesammelt",
+  escaped: "entkommen",
+  "Run a simulation to see diagnostics.":
+    "Starte eine Simulation, um Diagnosen zu sehen.",
+
+  /* dynamic: badges, stages, messages */
+  running: "läuft",
+  error: "Fehler",
+  complete: "fertig",
+  offline: "offline",
+  queued: "wartet",
+  starting: "startet",
+  "waiting for a free slot": "wartet auf freien Slot",
+  prepare: "Vorbereitung",
+  corona: "Corona",
+  flow: "Strömung",
+  finalize: "Abschluss",
+  finalizing: "wird abgeschlossen",
+  done: "fertig",
+  preview: "Vorschau",
+  "submitting job": "Auftrag wird gesendet",
+  "coarse preview · press Run for the full result":
+    "grobe Vorschau · „Start“ für das volle Ergebnis drücken",
+  "building grid": "Gitter wird gebaut",
+  "final corona update": "abschließende Corona-Aktualisierung",
+  "tracking particles": "Partikel werden verfolgt",
+  "assembling results": "Ergebnisse werden zusammengesetzt",
+
+  /* dynamic: meta lines + card sub-labels */
+  "run in progress": "Lauf läuft",
+  "coarse preview · not from a full run":
+    "grobe Vorschau · nicht aus einem vollständigen Lauf",
+  "preview · card values from last run":
+    "Vorschau · Kartenwerte aus dem letzten Lauf",
+  "A total corona current": "A Gesamt-Corona-Strom",
+  "A/m corona current": "A/m Corona-Strom",
+  "A/m² at collector": "A/m² am Sammler",
+  "W total": "W gesamt",
+  "mg/m³ outlet": "mg/m³ am Auslass",
+  "m/s max gas speed": "m/s max. Gasgeschwindigkeit",
+  "A · coarse preview": "A · grobe Vorschau",
+  "A/m · coarse preview": "A/m · grobe Vorschau",
+  "A/m² · coarse preview": "A/m² · grobe Vorschau",
+  "W · coarse preview": "W · grobe Vorschau",
+  "W/m · coarse preview": "W/m · grobe Vorschau",
+
+  /* dynamic: toasts */
+  "Simulation complete": "Simulation abgeschlossen",
+  "Configuration is valid.": "Konfiguration ist gültig.",
+  "Defaults restored.": "Standardwerte wiederhergestellt.",
+
+  /* dynamic: canvas placeholders */
+  "loading preview…": "Vorschau wird geladen…",
+  "computing preview…": "Vorschau wird berechnet…",
+  "tracking particles…": "Partikel werden verfolgt…",
+  "Run a simulation to render fields":
+    "Starte eine Simulation, um Felder darzustellen",
+  "Run a simulation to render particles":
+    "Starte eine Simulation, um Partikel darzustellen",
+  "Run a simulation to render efficiency":
+    "Starte eine Simulation, um die Effizienz darzustellen",
+
+  /* dynamic: figure caption fragments */
+  "|E| field": "|E| Feld",
+  "ion space charge": "Ionische Raumladung",
+  potential: "Potential",
+  "gas speed": "Gasgeschwindigkeit",
+  grid: "Gitter",
+  "coarse preview": "grobe Vorschau",
+  "coarse preview · updating": "grobe Vorschau · wird aktualisiert",
+  "full result": "vollständiges Ergebnis",
+  trajectories: "Trajektorien",
+  "size bins": "Größenklassen",
+  "mass basis": "Massenbasis",
+  overall: "gesamt",
+  "wall time": "Rechenzeit",
+  "fluid cells": "Flüssigkeitszellen",
+  "Particle diameter (µm) · bar = mass collection efficiency":
+    "Partikeldurchmesser (µm) · Balken = Massenabscheidegrad",
+
+  /* dynamic: diagnostics */
+  Grid: "Gitter",
+  Domain: "Domain",
+  "Min cell": "Kleinste Zelle",
+  "Peek field": "Peek-Feld",
+  "Onset voltage": "Zündspannung",
+  "Corona active": "Corona aktiv",
+  "Kaptzov converged": "Kaptzov konvergiert",
+  yes: "ja",
+  no: "nein",
+  Iterations: "Iterationen",
+  "Mean surface field": "Mittleres Oberflächenfeld",
+  "Injected current": "Injizierter Strom",
+  "Collected current": "Gesammelter Strom",
+  "Injection faces": "Injektionsflächen",
+  "Max divergence": "Max. Divergenz",
+  "Kinetic energy": "Kinetische Energie",
+  "Particles collected": "Gesammelte Partikel",
+  "Particles escaped": "Entkommene Partikel",
+  "Particles active": "Aktive Partikel",
+  "Mean charge": "Mittlere Ladung",
+  "Wall time": "Rechenzeit",
+  "Pulse frequency": "Pulsfrequenz",
+  "Off-phase current": "Strom in der Ausschaltphase",
+  "Time-avg power": "Zeitgemittelte Leistung",
+  "not reached": "nicht erreicht",
+  Warnings: "Warnungen",
+  "No warnings.": "Keine Warnungen.",
+  "Kaptzov iteration history": "Kaptzov-Iterationsverlauf",
+  iter: "It.",
+  "injected current": "Injektionsstrom",
+  "collected current": "Sammelstrom",
+
+  /* server warnings */
+  "near-wire radial cell is coarse compared with the wire radius; increase ny or grid_cluster":
+    "radiale Zelle nahe dem Draht ist grob im Vergleich zum Drahtradius; ny oder grid_cluster erhöhen",
+  "no solid wire cells were resolved; increase nx/ny or grid_cluster":
+    "keine festen Drahtzellen aufgelöst; nx/ny oder grid_cluster erhöhen",
+  "near-wire cells are coarser than 0.75 wire radii; increase nx/ny or grid_cluster for a better resolved corona layer":
+    "Zellen nahe dem Draht sind gröber als 0,75 Drahtradien; nx/ny oder grid_cluster erhöhen, " +
+    "damit die Corona-Schicht besser aufgelöst wird",
+  "Kaptzov iteration did not fully converge":
+    "Kaptzov-Iteration hat nicht vollständig konvergiert",
+  "off-phase corona iteration did not fully converge":
+    "Corona-Iteration in der Ausschaltphase hat nicht vollständig konvergiert",
+};
+
+// Composed strings: match the English source, substitute captured groups.
+const DE_RULES = [
+  [/^wall time (.+) s$/, "Rechenzeit $1 s"],
+  [/^job (.+) · (.+) s wall$/, "Auftrag $1 · $2 s Rechenzeit"],
+  [/^online · v(\S+) · (\d+) threads? · (\d+)\/(\d+) job slots$/,
+    "online · v$1 · $2 Threads · $3/$4 Job-Slots"],
+  [/^Loaded preset “(.+)”\.$/, "Preset „$1“ geladen."],
+  [/^Invalid configuration: (.+)$/, "Ungültige Konfiguration: $1"],
+  [/^Could not load defaults: (.+)$/,
+    "Standardwerte konnten nicht geladen werden: $1"],
+  [/^solving corona \(outer (\d+)\/(\d+)\)$/,
+    "Corona wird gelöst (äußere Iteration $1/$2)"],
+  [/^solving ion wind \(outer (\d+)\/(\d+)\)$/,
+    "Ionenwind wird gelöst (äußere Iteration $1/$2)"],
+  [/^t=(.+) s, active=(\d+)$/, "t=$1 s, aktiv=$2"],
+];
+
+function t(s) {
+  if (lang === "de" && typeof s === "string") {
+    if (DE[s] !== undefined) return DE[s];
+    for (const [re, tpl] of DE_RULES) {
+      const m = s.match(re);
+      if (m) return tpl.replace(/\$(\d)/g, (all, d) => m[Number(d)] ?? all);
+    }
+  }
+  return s;
+}
+
+// Writes a dynamic string: stores the English source on the element so the
+// language switch can re-render it, then displays it in the current language.
+function setT(el, en) {
+  if (!el) return;
+  el.dataset.en = en;
+  el.textContent = t(en);
+}
+
+// Rewrites the authored-English static markup.  Nodes under a [data-en]
+// ancestor belong to the dynamic layer and are skipped; their originals live
+// in the data-en attribute itself.
+const ORIG_TEXT = new WeakMap();
+
+function applyLang(root = document) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const parent = node.parentElement;
+    if (parent && parent.closest("[data-en]")) continue;
+    let orig = ORIG_TEXT.get(node);
+    if (orig === undefined) {
+      orig = node.data;
+      ORIG_TEXT.set(node, orig);
+    }
+    const key = orig.trim();
+    if (!key) continue;
+    const lead = orig.match(/^\s*/)[0];
+    const trail = orig.match(/\s*$/)[0];
+    node.data = lead + t(key) + trail;
+  }
+  if (root.querySelectorAll) {
+    for (const el of root.querySelectorAll("[title]")) {
+      if (el.dataset.titleEn === undefined) {
+        el.dataset.titleEn = el.getAttribute("title") || "";
+      }
+      el.setAttribute("title", t(el.dataset.titleEn));
+    }
+  }
+}
+
+// Everything that is rendered from state rather than from the markup, so a
+// language switch shows the new language without waiting for the next event.
+function rerenderDynamic() {
+  renderBadge();
+  renderProgress();
+  setRunning(state.running);
+  const meta = $("result-meta");
+  if (meta && meta.dataset.en) setT(meta, meta.dataset.en);
+  const toast = $("toast");
+  if (toast && toast.dataset.en && !toast.classList.contains("hidden")) {
+    setT(toast, toast.dataset.en);
+  }
+  if (state.result) {
+    renderMetrics(state.result);
+    renderDiagnostics(state.result);
+  } else if (state.preview) {
+    updatePreviewMetrics(state.preview);
+  }
+  renderActiveTab();
+}
+
+function syncLangButtons() {
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.lang === lang);
+  });
+}
+
+function setLang(next) {
+  lang = next === "en" ? "en" : "de";
+  try {
+    localStorage.setItem("esp2d-lang", lang);
+  } catch {
+    /* storage unavailable */
+  }
+  document.documentElement.lang = lang;
+  syncLangButtons();
+  applyLang(document);
+  rerenderDynamic();
+}
+
 /* ------------------------------------------------------------------- http */
 
 async function parseResponse(res) {
@@ -171,15 +572,23 @@ async function postJSON(url, body) {
 
 /* --------------------------------------------------------------- feedback */
 
-function setBadge(kind, text) {
+function renderBadge() {
+  const b = state.badge;
+  if (!b) return;
   const el = $("server-status");
-  el.className = `badge badge-${kind}`;
-  el.textContent = text;
+  el.dataset.en = b.en;
+  el.className = `chip chip-${b.kind}`;
+  el.innerHTML = `<span class="led"></span>${escapeHtml(t(b.en))}`;
+}
+
+function setBadge(kind, en) {
+  state.badge = { kind, en };
+  renderBadge();
 }
 
 function showToast(message, kind = "") {
   const el = $("toast");
-  el.textContent = message;
+  setT(el, message);
   el.className = `toast ${kind}`.trim();
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => el.classList.add("hidden"), 6000);
@@ -189,14 +598,28 @@ function setRunning(running) {
   state.running = running;
   $("btn-run").disabled = running;
   $("btn-validate").disabled = running;
-  $("btn-run").textContent = running ? "Running…" : "Run simulation";
+  setT($("btn-run"), running ? "Running…" : "Run simulation");
+}
+
+function renderProgress() {
+  const p = state.progress;
+  if (!p) return;
+  const pct = Math.max(0, Math.min(1, Number(p.frac) || 0));
+  $("progress-bar").style.width = `${(pct * 100).toFixed(1)}%`;
+  $("stage").textContent = t(p.stage || "idle");
+  $("progress-text").textContent = t(p.message || "");
 }
 
 function setProgress(frac, stage, message) {
-  const pct = Math.max(0, Math.min(1, Number(frac) || 0));
-  $("progress-bar").style.width = `${(pct * 100).toFixed(1)}%`;
-  $("stage").textContent = stage || "idle";
-  $("progress-text").textContent = message || "";
+  state.progress = { frac, stage, message };
+  renderProgress();
+}
+
+// Figure captions under the drawing-sheet numbering. Skips identical writes
+// because the animation loop calls this every frame.
+function setFigText(id, text) {
+  const el = $(id);
+  if (el && el.textContent !== text) el.textContent = text;
 }
 
 /* ------------------------------------------------------------ form <-> cfg */
@@ -451,12 +874,12 @@ function drawAxes(ctx, layout, res, xLabel, yLabel) {
   const { plot, margins } = layout;
   const g = res.grid;
   ctx.save();
-  ctx.strokeStyle = "#2a3a4e";
+  ctx.strokeStyle = BP.line;
   ctx.lineWidth = 1;
   ctx.strokeRect(plot.x + 0.5, plot.y + 0.5, plot.w - 1, plot.h - 1);
 
-  ctx.fillStyle = "#61758a";
-  ctx.font = "10px SFMono-Regular, Consolas, monospace";
+  ctx.fillStyle = BP.inkDim;
+  ctx.font = `10px ${MONO}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
   const nx = 5;
@@ -484,8 +907,8 @@ function drawAxes(ctx, layout, res, xLabel, yLabel) {
     ctx.fillText(fmtTick(val), plot.x - 7, y);
   }
 
-  ctx.fillStyle = "#8fa3b8";
-  ctx.font = "10.5px Inter, system-ui, sans-serif";
+  ctx.fillStyle = BP.inkDim;
+  ctx.font = `10.5px ${MONO}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "bottom";
   ctx.fillText(xLabel, plot.x + plot.w / 2, layout.cssH - 1);
@@ -556,9 +979,10 @@ function fieldHeatmap(source, key) {
       const src = j * nx + i;
       const dst = ((ny - 1 - j) * nx + i) * 4;
       if (solid[src]) {
-        img.data[dst] = 30;
-        img.data[dst + 1] = 38;
-        img.data[dst + 2] = 50;
+        // Conductors render as solid electric-blue ink, outside the ramp.
+        img.data[dst] = 27;
+        img.data[dst + 1] = 44;
+        img.data[dst + 2] = 245;
       } else {
         let t = (scale.t(values[src]) - scale.lo) / span;
         t = Math.max(0, Math.min(1, t));
@@ -586,12 +1010,16 @@ function drawFieldImage(ctx, source, plot, key, alpha = 1) {
   return hm.scale;
 }
 
-function drawStaticTrajectories(ctx, res, layout) {
+function drawStaticTrajectories(ctx, res, layout, overHeatmap = false) {
   if (!res || !res.particles || !Array.isArray(res.particles.trajectories)) return;
   if (!$("show-traj") || !$("show-traj").checked) return;
   const { sx, sy } = layout;
   ctx.save();
-  ctx.strokeStyle = "rgba(90, 169, 255, 0.22)";
+  // Over the full-strength heatmap the tracks read as paper-white hairlines;
+  // over the washed preview they are blue ink.
+  ctx.strokeStyle = overHeatmap
+    ? "rgba(250, 252, 255, 0.6)"
+    : "rgba(27, 44, 245, 0.32)";
   ctx.lineWidth = 1;
   for (const traj of res.particles.trajectories) {
     if (!Array.isArray(traj) || traj.length < 2) continue;
@@ -607,14 +1035,16 @@ function drawStaticTrajectories(ctx, res, layout) {
   ctx.restore();
 }
 
-function drawEndpoints(ctx, res, layout) {
+function drawEndpoints(ctx, res, layout, overHeatmap = false) {
   const particles = res && res.particles && res.particles.particles;
   if (!Array.isArray(particles) || !$("show-particles").checked) return;
   const { sx, sy } = layout;
   const groups = [
-    { status: 2, color: "#61758a", size: 1.4, alpha: 0.45 },
-    { status: 1, color: "#ffb454", size: 1.8, alpha: 0.75 },
-    { status: 0, color: "#38d6c4", size: 2.1, alpha: 0.9 },
+    { status: 2, color: overHeatmap ? "#ffffff" : BP.inkFaint,
+      size: 1.4, alpha: overHeatmap ? 0.8 : 0.45 },
+    { status: 1, color: BP.warn, size: 1.8, alpha: 0.85 },
+    { status: 0, color: BP.accent, size: 2.1, alpha: 0.95,
+      ring: overHeatmap },
   ];
   for (const group of groups) {
     ctx.save();
@@ -629,6 +1059,13 @@ function drawEndpoints(ctx, res, layout) {
       ctx.arc(px, py, group.size, 0, TAU);
     }
     ctx.fill();
+    if (group.ring) {
+      // White halo keeps the blue dots legible on dark heatmap regions.
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
@@ -671,13 +1108,13 @@ function pointAt(path, frac) {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
-function drawAnimatedParticles(ctx, layout) {
+function drawAnimatedParticles(ctx, layout, overHeatmap = false) {
   if (!state.anim.enabled || !state.trajPaths.length) return false;
   if (!$("show-particles") || !$("show-particles").checked) return false;
   const { sx, sy } = layout;
   const frac = Math.min(1, state.anim.phase);
   ctx.save();
-  ctx.fillStyle = "#38d6c4";
+  ctx.fillStyle = BP.accent;
   ctx.beginPath();
   for (const path of state.trajPaths) {
     const [x1, x2] = pointAt(path, frac);
@@ -687,6 +1124,12 @@ function drawAnimatedParticles(ctx, layout) {
     ctx.arc(px, py, 1.9, 0, TAU);
   }
   ctx.fill();
+  if (overHeatmap) {
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
   ctx.restore();
   return true;
 }
@@ -708,21 +1151,21 @@ function drawWires(ctx, res, layout) {
       const px = sx(xw);
       const py = sy(wy);
       const grad = ctx.createRadialGradient(px, py, 0, px, py, rPix * 2.2);
-      grad.addColorStop(0, "rgba(230, 237, 245, 0.95)");
-      grad.addColorStop(0.5, "rgba(150, 168, 188, 0.8)");
-      grad.addColorStop(1, "rgba(60, 70, 84, 0.0)");
+      grad.addColorStop(0, "rgba(27, 44, 245, 0.8)");
+      grad.addColorStop(0.5, "rgba(27, 44, 245, 0.3)");
+      grad.addColorStop(1, "rgba(27, 44, 245, 0.0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(px, py, rPix * 2.2, 0, TAU);
       ctx.fill();
-      ctx.strokeStyle = "rgba(200, 214, 228, 0.85)";
+      ctx.strokeStyle = "rgba(27, 44, 245, 0.95)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(px, py, rPix, 0, TAU);
       ctx.stroke();
     }
   } else {
-    ctx.strokeStyle = "rgba(200, 214, 228, 0.6)";
+    ctx.strokeStyle = "rgba(27, 44, 245, 0.5)";
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
     ctx.moveTo(plot.x, plot.y + plot.h);
@@ -744,12 +1187,12 @@ function drawPlaceholder(canvas, text) {
   canvas.height = Math.round(h * dpr);
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#070b10";
+  ctx.fillStyle = BP.plotBg;
   ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = "#1a2534";
+  ctx.strokeStyle = BP.line;
   ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
-  ctx.fillStyle = "#61758a";
-  ctx.font = "12px Inter, system-ui, sans-serif";
+  ctx.fillStyle = BP.inkFaint;
+  ctx.font = `11px ${MONO}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(text, w / 2, h / 2);
@@ -768,36 +1211,40 @@ function renderMetrics(res) {
 
   const currentUnit = axisym ? "A" : "A/m";
   $("m-current").textContent = fmt(current, 4);
-  $("m-current").nextElementSibling.textContent =
-    axisym ? "A total corona current" : "A/m corona current";
+  setT($("m-current").nextElementSibling,
+    axisym ? "A total corona current" : "A/m corona current");
 
   $("m-j").textContent = fmt(jmean, 4);
-  $("m-j").nextElementSibling.textContent = "A/m² at collector";
+  setT($("m-j").nextElementSibling, "A/m² at collector");
 
   $("m-power").textContent = fmt(power, 4);
-  $("m-power").nextElementSibling.textContent = axisym ? "W total" : "W/m";
+  setT($("m-power").nextElementSibling, axisym ? "W total" : "W/m");
 
   const eff = Number(p.efficiency_mass) * 100;
   const effEl = $("m-eff");
   effEl.textContent = `${fmtFixed(eff, 2)}%`;
-  effEl.style.color = eff >= 95 ? "var(--ok)" : eff >= 80 ? "var(--accent)" : "var(--warn)";
+  effEl.style.color = eff >= 95 ? "var(--ok)" : eff >= 80 ? "var(--ink)" : "var(--warn)";
 
   $("m-out").textContent = fmt(Number(p.outlet_mass_concentration) * 1e3, 3);
-  $("m-out").nextElementSibling.textContent = "mg/m³ outlet";
+  setT($("m-out").nextElementSibling, "mg/m³ outlet");
 
   $("m-vel").textContent = fmt(res.flow.max_velocity, 3);
-  $("m-vel").nextElementSibling.textContent = "m/s max gas speed";
+  setT($("m-vel").nextElementSibling, "m/s max gas speed");
 }
 
 function displaySource() {
-  const wantPreview = state.preview && (state.resultDirty || !state.result);
-  if (wantPreview) {
+  const p = state.preview;
+  // A pending preview request makes the stored one stale: prefer the last full
+  // result while waiting, but never blank the canvas when no result exists yet.
+  const previewUsable = p && (!state.previewStale || !state.result);
+  if (previewUsable && (state.resultDirty || !state.result)) {
     return {
       kind: "preview",
-      fields: state.preview.fields,
-      grid: state.preview.grid,
-      config: state.preview.config,
-      corona: state.preview.corona,
+      stale: !!state.previewStale,
+      fields: p.fields,
+      grid: p.grid,
+      config: p.config,
+      corona: p.corona,
     };
   }
   if (state.result) {
@@ -851,28 +1298,40 @@ function renderFieldsFrame() {
   const canvas = $("field-canvas");
   const source = displaySource();
   if (!source || !source.fields) {
-    drawPlaceholder(canvas, state.running || state.preview
+    drawPlaceholder(canvas, t(state.running || state.preview
       ? "computing preview…"
-      : "Run a simulation to render fields");
+      : "Run a simulation to render fields"));
     return;
   }
   const key = $("field-select").value;
   const layout = layoutCanvas(canvas, source, 560);
   const { ctx, plot } = layout;
-  ctx.fillStyle = "#070b10";
+  ctx.fillStyle = BP.plotBg;
   ctx.fillRect(plot.x, plot.y, plot.w, plot.h);
   const scale = drawFieldImage(ctx, source, plot, key, 1);
   const overlay = particlesFor(source);
   if (overlay) {
-    drawStaticTrajectories(ctx, overlay, layout);
-    drawEndpoints(ctx, overlay, layout);
+    drawStaticTrajectories(ctx, overlay, layout, true);
+    drawEndpoints(ctx, overlay, layout, true);
+    // Trajectories belong to the last run's domain; only play them back where
+    // that domain matches the field on screen.
+    drawAnimatedParticles(ctx, layout, true);
   }
-  drawAnimatedParticles(ctx, layout);
   const axisym = source.config.geometry.kind === "tubular";
   drawAxes(ctx, layout, source,
            axisym ? "z (mm)" : "x (mm)",
            axisym ? "r (mm)" : "y (mm)");
   updateLegend(key, scale);
+  const fieldTitles = {
+    Emag: "|E| field", rho: "ion space charge",
+    phi: "potential", umag: "gas speed",
+  };
+  const status = source.kind === "preview"
+    ? (source.stale ? "coarse preview · updating" : "coarse preview")
+    : "full result";
+  setFigText("fig-fields",
+    `${t(fieldTitles[key] || key)} · ${source.fields.nx}×${source.fields.ny} ` +
+    `${t("grid")} · ${t(status)}`);
 }
 
 function renderFields() {
@@ -883,24 +1342,29 @@ function renderParticlesFrame() {
   const canvas = $("particle-canvas");
   const res = state.result;
   if (!res || !res.particles) {
-    drawPlaceholder(canvas, state.running
+    drawPlaceholder(canvas, t(state.running
       ? "tracking particles…"
-      : "Run a simulation to render particles");
+      : "Run a simulation to render particles"));
     return;
   }
   const layout = layoutCanvas(canvas, res, 560);
   const { ctx, plot } = layout;
-  ctx.fillStyle = "#070b10";
+  ctx.fillStyle = BP.plotBg;
   ctx.fillRect(plot.x, plot.y, plot.w, plot.h);
   drawFieldImage(ctx, res, plot, "umag", 0.34);
   drawWires(ctx, res, layout);
-  drawStaticTrajectories(ctx, res, layout);
-  drawEndpoints(ctx, res, layout);
-  drawAnimatedParticles(ctx, layout);
+  drawStaticTrajectories(ctx, res, layout, false);
+  drawEndpoints(ctx, res, layout, false);
+  drawAnimatedParticles(ctx, layout, false);
   const axisym = res.config.geometry.kind === "tubular";
   drawAxes(ctx, layout, res,
            axisym ? "z (mm)" : "x (mm)",
            axisym ? "r (mm)" : "y (mm)");
+  const pp = res.particles || {};
+  setFigText("fig-particles",
+    `${t("particle tracks")} · ${state.trajPaths.length} ${t("trajectories")} · ` +
+    `${pp.n_collected ?? "—"} ${t("collected")} / ` +
+    `${pp.n_escaped ?? "—"} ${t("escaped")}`);
 }
 
 function renderParticles() {
@@ -927,7 +1391,7 @@ function animationLoop(ts) {
 function renderEfficiency(res) {
   const canvas = $("eff-canvas");
   if (!res || !res.particles || !res.particles.bins) {
-    drawPlaceholder(canvas, "Run a simulation to render efficiency");
+    drawPlaceholder(canvas, t("Run a simulation to render efficiency"));
     return;
   }
   const bins = res.particles.bins;
@@ -949,23 +1413,23 @@ function renderEfficiency(res) {
 
   const m = { left: 48, right: 16, top: 18, bottom: 48 };
   const plot = { x: m.left, y: m.top, w: cssW - m.left - m.right, h: cssH - m.top - m.bottom };
-  ctx.fillStyle = "#080c12";
+  ctx.fillStyle = BP.plotBg;
   ctx.fillRect(plot.x, plot.y, plot.w, plot.h);
 
   // Horizontal percentage grid.
   ctx.save();
-  ctx.font = "10px SFMono-Regular, Consolas, monospace";
+  ctx.font = `10px ${MONO}`;
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   for (let k = 0; k <= 4; k++) {
     const frac = k / 4;
     const y = plot.y + plot.h - frac * plot.h;
-    ctx.strokeStyle = k === 0 ? "#2a3a4e" : "rgba(42, 58, 78, 0.55)";
+    ctx.strokeStyle = k === 0 ? BP.line : "rgba(27, 44, 245, 0.18)";
     ctx.beginPath();
     ctx.moveTo(plot.x, y);
     ctx.lineTo(plot.x + plot.w, y);
     ctx.stroke();
-    ctx.fillStyle = "#61758a";
+    ctx.fillStyle = BP.inkDim;
     ctx.fillText(`${Math.round(frac * 100)}%`, plot.x - 8, y);
   }
   ctx.restore();
@@ -980,19 +1444,23 @@ function renderEfficiency(res) {
     const x = plot.x + i * slot + gap / 2;
     const y = plot.y + plot.h - h;
     const grad = ctx.createLinearGradient(0, plot.y + plot.h, 0, plot.y);
-    grad.addColorStop(0, "rgba(56, 214, 196, 0.42)");
-    grad.addColorStop(1, "#38d6c4");
+    grad.addColorStop(0, "rgba(27, 44, 245, 0.22)");
+    grad.addColorStop(1, BP.accent);
     ctx.fillStyle = grad;
     ctx.fillRect(x, y, barW, h);
-    ctx.strokeStyle = "rgba(56, 214, 196, 0.65)";
+    ctx.strokeStyle = "rgba(27, 44, 245, 0.55)";
     ctx.strokeRect(x + 0.5, y + 0.5, barW - 1, Math.max(0, h - 1));
 
     if (slot > 34) {
-      ctx.fillStyle = "#c8d6e4";
-      ctx.font = "10px SFMono-Regular, Consolas, monospace";
+      // Near-full bars: label sits inside the bar in white, otherwise it
+      // would collide with the count row at the top of the plot.
+      const inside = y < plot.y + 22;
+      ctx.fillStyle = inside ? "#ffffff" : BP.ink;
+      ctx.font = `10px ${MONO}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
-      ctx.fillText(`${Math.round(value * 100)}%`, x + barW / 2, y - 4);
+      ctx.fillText(`${Math.round(value * 100)}%`, x + barW / 2,
+        inside ? y + 16 : y - 4);
     }
 
     // Bin label: geometric-mean diameter in micrometres.
@@ -1001,29 +1469,33 @@ function renderEfficiency(res) {
       ctx.save();
       ctx.translate(x + barW / 2, plot.y + plot.h + 8);
       ctx.rotate(-Math.PI / 4);
-      ctx.fillStyle = "#8fa3b8";
-      ctx.font = "9.5px SFMono-Regular, Consolas, monospace";
+      ctx.fillStyle = BP.inkDim;
+      ctx.font = `9.5px ${MONO}`;
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
       ctx.fillText(`${fmtTick(rmean * 2e6)} µm`, 0, 0);
       ctx.restore();
     }
     if (counts[i] !== undefined && slot > 26) {
-      ctx.fillStyle = "#4d6074";
-      ctx.font = "9px SFMono-Regular, Consolas, monospace";
+      ctx.fillStyle = y < plot.y + 16 ? "rgba(255, 255, 255, 0.9)" : BP.inkFaint;
+      ctx.font = `9px ${MONO}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.fillText(String(counts[i]), x + barW / 2, plot.y + 3);
     }
   }
 
-  ctx.strokeStyle = "#2a3a4e";
+  ctx.strokeStyle = BP.line;
   ctx.strokeRect(plot.x + 0.5, plot.y + 0.5, plot.w - 1, plot.h - 1);
-  ctx.fillStyle = "#8fa3b8";
-  ctx.font = "10.5px Inter, system-ui, sans-serif";
+  ctx.fillStyle = BP.inkDim;
+  ctx.font = `10.5px ${MONO}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "bottom";
-  ctx.fillText("Particle diameter (µm) · bar = mass collection efficiency", plot.x + plot.w / 2, cssH - 2);
+  ctx.fillText(t("Particle diameter (µm) · bar = mass collection efficiency"),
+    plot.x + plot.w / 2, cssH - 2);
+  setFigText("fig-eff",
+    `${t("grade efficiency")} · ${nb} ${t("size bins")} · ${t("mass basis")} · ` +
+    `${fmt(Number(res.particles.efficiency_mass) * 100, 4)}% ${t("overall")}`);
 }
 
 function diagItem(label, value, cls = "") {
@@ -1033,8 +1505,11 @@ function diagItem(label, value, cls = "") {
 
 function renderDiagnostics(res) {
   const host = $("diagnostics");
+  // Mark the container so the static-language walker leaves the rendered
+  // HTML alone; this function re-renders it on a language switch.
+  host.dataset.en = "";
   if (!res) {
-    host.innerHTML = `<p class="muted">Run a simulation to see diagnostics.</p>`;
+    host.innerHTML = `<p class="muted">${escapeHtml(t("Run a simulation to see diagnostics."))}</p>`;
     return;
   }
   const c = res.corona || {};
@@ -1046,52 +1521,55 @@ function renderDiagnostics(res) {
   const ratio = c.target_field > 0 ? c.mean_surface_field / c.target_field : NaN;
 
   const items = [
-    diagItem("Grid", `${g.nx} × ${g.ny} · ${g.n_fluid} fluid cells`),
-    diagItem("Domain", `${fmt(g.x1max * 1e3, 4)} × ${fmt((g.x2max - g.x2min) * 1e3, 4)} mm`),
-    diagItem("Min cell", `${fmt(g.min_dx1 * 1e3, 3)} × ${fmt(g.min_dx2 * 1e3, 3)} mm`),
-    diagItem("Peek field", `${fmt((res.model.E_peek || 0) / 1e6, 3)} MV/m`),
-    diagItem("Onset voltage", Number.isFinite(c.onset_voltage) ? `${fmt(c.onset_voltage / 1e3, 4)} kV` : "not reached"),
-    diagItem("Corona active", c.active ? "yes" : "no", c.active ? "ok-text" : ""),
-    diagItem("Kaptzov converged", c.converged ? "yes" : "no", c.converged ? "ok-text" : "warn"),
-    diagItem("Iterations", String(c.iterations ?? "—")),
+    diagItem(t("Grid"), `${g.nx} × ${g.ny} · ${g.n_fluid} ${t("fluid cells")}`),
+    diagItem(t("Domain"), `${fmt(g.x1max * 1e3, 4)} × ${fmt((g.x2max - g.x2min) * 1e3, 4)} mm`),
+    diagItem(t("Min cell"), `${fmt(g.min_dx1 * 1e3, 3)} × ${fmt(g.min_dx2 * 1e3, 3)} mm`),
+    diagItem(t("Peek field"), `${fmt((res.model.E_peek || 0) / 1e6, 3)} MV/m`),
+    diagItem(t("Onset voltage"), Number.isFinite(c.onset_voltage) ? `${fmt(c.onset_voltage / 1e3, 4)} kV` : t("not reached")),
+    diagItem(t("Corona active"), t(c.active ? "yes" : "no"), c.active ? "ok-text" : ""),
+    diagItem(t("Kaptzov converged"), t(c.converged ? "yes" : "no"), c.converged ? "ok-text" : "warn"),
+    diagItem(t("Iterations"), String(c.iterations ?? "—")),
     diagItem("E_wire / E_peak", Number.isFinite(ratio) ? fmt(ratio, 4) : "—"),
-    diagItem("Mean surface field", `${fmt((c.mean_surface_field || 0) / 1e6, 3)} MV/m`),
-    diagItem("Injected current", `${fmt(c.injection_current, 4)} ${g.kind === "tubular" ? "A" : "A/m"}`),
-    diagItem("Collected current", `${fmt(c.current, 4)} ${g.kind === "tubular" ? "A" : "A/m"}`),
-    diagItem("Injection faces", String(c.n_injection_faces ?? "—")),
-    diagItem("Max divergence", fmt(f.max_divergence, 3)),
-    diagItem("Kinetic energy", fmt(f.kinetic_energy, 3)),
-    diagItem("Particles collected", String(p.n_collected ?? "—")),
-    diagItem("Particles escaped", String(p.n_escaped ?? "—")),
-    diagItem("Particles active", String(p.n_active ?? "—")),
-    diagItem("Mean charge", `${fmt(p.mean_charge_fC, 3)} fC`),
-    diagItem("Wall time", `${fmt(timing.wall_seconds, 3)} s`),
+    diagItem(t("Mean surface field"), `${fmt((c.mean_surface_field || 0) / 1e6, 3)} MV/m`),
+    diagItem(t("Injected current"), `${fmt(c.injection_current, 4)} ${g.kind === "tubular" ? "A" : "A/m"}`),
+    diagItem(t("Collected current"), `${fmt(c.current, 4)} ${g.kind === "tubular" ? "A" : "A/m"}`),
+    diagItem(t("Injection faces"), String(c.n_injection_faces ?? "—")),
+    diagItem(t("Max divergence"), fmt(f.max_divergence, 3)),
+    diagItem(t("Kinetic energy"), fmt(f.kinetic_energy, 3)),
+    diagItem(t("Particles collected"), String(p.n_collected ?? "—")),
+    diagItem(t("Particles escaped"), String(p.n_escaped ?? "—")),
+    diagItem(t("Particles active"), String(p.n_active ?? "—")),
+    diagItem(t("Mean charge"), `${fmt(p.mean_charge_fC, 3)} fC`),
+    diagItem(t("Wall time"), `${fmt(timing.wall_seconds, 3)} s`),
   ];
 
   if (res.config && res.config.operation.mode === "pulsed") {
     items.push(
-      diagItem("Pulse frequency", `${fmt(res.config.operation.pulse_frequency, 3)} Hz`),
-      diagItem("Duty cycle", `${fmt(res.config.operation.duty_cycle * 100, 3)} %`),
-      diagItem("Off-phase current", `${fmt(co.current, 4)}`),
-      diagItem("Time-avg power", `${fmt(res.electrical.power_time_average, 4)}`)
+      diagItem(t("Pulse frequency"), `${fmt(res.config.operation.pulse_frequency, 3)} Hz`),
+      diagItem(t("Duty cycle"), `${fmt(res.config.operation.duty_cycle * 100, 3)} %`),
+      diagItem(t("Off-phase current"), `${fmt(co.current, 4)}`),
+      diagItem(t("Time-avg power"), `${fmt(res.electrical.power_time_average, 4)}`)
     );
   }
 
   let html = `<div class="diag-grid">${items.join("")}</div>`;
+  setFigText("fig-diagnostics",
+    `${t("diagnostic record")} · ${g.nx}×${g.ny} ${t("grid")} · ` +
+    `${t("wall time")} ${fmt(timing.wall_seconds, 3)} s`);
 
   const warnings = res.warnings || [];
-  html += `<h3 style="font-size:12px;margin:6px 0 4px;color:var(--muted)">Warnings</h3>`;
+  html += `<h3 style="font-size:12px;margin:6px 0 4px;color:var(--ink-soft)">${escapeHtml(t("Warnings"))}</h3>`;
   if (warnings.length) {
-    html += `<ul class="warn-list">${warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>`;
+    html += `<ul class="warn-list">${warnings.map((w) => `<li>${escapeHtml(t(w))}</li>`).join("")}</ul>`;
   } else {
-    html += `<p class="ok-text" style="font-size:11.5px">No warnings.</p>`;
+    html += `<p class="ok-text" style="font-size:11.5px">${escapeHtml(t("No warnings."))}</p>`;
   }
 
   const history = c.history || [];
   if (history.length) {
-    html += `<h3 style="font-size:12px;margin:16px 0 4px;color:var(--muted)">Kaptzov iteration history</h3>`;
+    html += `<h3 style="font-size:12px;margin:16px 0 4px;color:var(--ink-soft)">${escapeHtml(t("Kaptzov iteration history"))}</h3>`;
     html += `<table class="history"><thead><tr>
-      <th>iter</th><th>injected current</th><th>collected current</th><th>E_w / E_peak</th>
+      <th>${escapeHtml(t("iter"))}</th><th>${escapeHtml(t("injected current"))}</th><th>${escapeHtml(t("collected current"))}</th><th>E_w / E_peak</th>
       </tr></thead><tbody>`;
     history.forEach((h, idx) => {
       html += `<tr><td>${idx}</td><td>${escapeHtml(fmt(h.injection_current, 4))}</td>` +
@@ -1118,6 +1596,11 @@ function renderAll(res) {
     state.trajPaths = buildTrajPaths(res);
     state.trajVersion = state.dataVersion;
     state.anim.last = 0;
+    const meta = $("result-meta");
+    if (meta) {
+      setT(meta,
+        `job ${state.jobId || "sync"} · ${fmt(res.timing && res.timing.wall_seconds, 3)} s wall`);
+    }
     renderMetrics(res);
     renderDiagnostics(res);
   }
@@ -1128,6 +1611,7 @@ function renderAll(res) {
 
 function schedulePreview() {
   state.resultDirty = true;
+  state.previewStale = true;
   if (state.running) return;
   clearTimeout(state.previewTimer);
   state.previewTimer = setTimeout(refreshPreview, 320);
@@ -1136,14 +1620,16 @@ function schedulePreview() {
 function updatePreviewMetrics(res) {
   const c = res.corona || {};
   const axisym = res.config.geometry.kind === "tubular";
+  const meta = $("result-meta");
+  if (meta) setT(meta, "coarse preview · not from a full run");
   $("m-current").textContent = fmt(c.current, 4);
-  $("m-current").nextElementSibling.textContent =
-    axisym ? "A · coarse preview" : "A/m · coarse preview";
+  setT($("m-current").nextElementSibling,
+    axisym ? "A · coarse preview" : "A/m · coarse preview");
   $("m-j").textContent = fmt(c.current_density, 4);
-  $("m-j").nextElementSibling.textContent = "A/m² · coarse preview";
+  setT($("m-j").nextElementSibling, "A/m² · coarse preview");
   $("m-power").textContent = fmt(Math.abs(c.power_per_length || 0), 4);
-  $("m-power").nextElementSibling.textContent =
-    axisym ? "W · coarse preview" : "W/m · coarse preview";
+  setT($("m-power").nextElementSibling,
+    axisym ? "W · coarse preview" : "W/m · coarse preview");
 }
 
 async function refreshPreview() {
@@ -1154,10 +1640,16 @@ async function refreshPreview() {
     const res = await postJSON("/api/preview", { config: cfg });
     if (seq !== state.previewSeq || state.running) return;
     state.preview = res;
+    state.previewStale = false;
     state.dataVersion++;
     if (!state.result) {
       updatePreviewMetrics(res);
       setProgress(0, "preview", "coarse preview · press Run for the full result");
+    } else {
+      // The preview redraws with the form, but the cards still describe the
+      // last run. Say so instead of letting the two silently disagree.
+      const meta = $("result-meta");
+      if (meta) setT(meta, "preview · card values from last run");
     }
     if (state.activeTab === "fields") renderFields();
   } catch (err) {
@@ -1179,6 +1671,8 @@ async function runSimulation() {
   setRunning(true);
   setBadge("busy", "running");
   setProgress(0, "queued", "submitting job");
+  const meta = $("result-meta");
+  if (meta) setT(meta, "run in progress");
   try {
     const job = await postJSON("/api/jobs", { config: cfg });
     state.jobId = job.id;
@@ -1196,7 +1690,13 @@ async function pollJob(id) {
     while (state.jobId === id) {
       const job = await getJSON(`/api/jobs/${encodeURIComponent(id)}`);
       if (state.jobId !== id) return;
-      setProgress(job.progress || 0, job.stage || "running", job.message || "");
+      // The solver reports its last progress line ("done — complete") before
+      // the job record flips to done; don't show "done" while still polling.
+      const displayStage =
+        job.status === "done" ? "done"
+        : job.stage === "done" ? "finalizing"
+        : job.stage || "running";
+      setProgress(job.progress || 0, displayStage, job.message || "");
       if (job.status === "done") {
         state.running = false;
         setRunning(false);
@@ -1267,6 +1767,12 @@ function onConfigEdit(event) {
 }
 
 function bindEvents() {
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.lang !== lang) setLang(btn.dataset.lang);
+    });
+  });
+
   $("kind").addEventListener("change", syncVisibility);
   $("mode").addEventListener("change", syncVisibility);
   $("grid_cluster").addEventListener("input", updateRangeFill);
@@ -1317,10 +1823,13 @@ function bindEvents() {
 }
 
 async function init() {
+  document.documentElement.lang = lang;
+  applyLang(document);
+  syncLangButtons();
   bindEvents();
   syncVisibility();
   updateRangeFill();
-  drawPlaceholder($("field-canvas"), "loading preview…");
+  drawPlaceholder($("field-canvas"), t("loading preview…"));
 
   const [health, defaults, presets] = await Promise.allSettled([
     getJSON("/api/health"),
@@ -1330,7 +1839,13 @@ async function init() {
 
   if (health.status === "fulfilled") {
     const h = health.value;
-    setBadge("ok", `online · ${h.threads} thread${h.threads === 1 ? "" : "s"}`);
+    const jobs = h.jobs || {};
+    const slots = h.max_concurrent_jobs;
+    setBadge(
+      "ok",
+      `online · v${h.version} · ${h.threads} thread${h.threads === 1 ? "" : "s"} · ` +
+      `${jobs.running || 0}/${slots} job slots`
+    );
     if (h.threads === 1) {
       showToast(
         "Server started with one thread. Restart Julia with --threads=auto so job polling stays responsive.",
@@ -1346,6 +1861,10 @@ async function init() {
 
   // Start the trajectory playback loop and fetch the first coarse preview so
   // the page shows a working field before anyone clicks anything.
+  if (REDUCED_MOTION && $("animate")) {
+    state.anim.enabled = false;
+    $("animate").checked = false;
+  }
   requestAnimationFrame(animationLoop);
   refreshPreview();
 }

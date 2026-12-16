@@ -4,19 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ESP2D — Electrostatic Precipitator Simulator</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' fill='%23ffffff' stroke='%231b2cf5'/%3E%3Ctext x='16' y='21' font-family='monospace' font-size='13' font-weight='bold' fill='%231b2cf5' text-anchor='middle'%3EE2%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="mark">ESP<span>2D</span></div>
-      <div>
-        <h1>Electrostatic Precipitator Simulator</h1>
-        <p class="sub">Corona · ion wind · particle charging · collection efficiency</p>
-      </div>
+      <h1>Electrostatic Precipitator</h1>
     </div>
     <div class="top-actions">
-      <span id="server-status" class="badge badge-muted">connecting</span>
+      <div id="lang-switch" class="lang-switch" role="group" aria-label="Language / Sprache">
+        <button type="button" class="lang-btn active" data-lang="de">DE</button>
+        <button type="button" class="lang-btn" data-lang="en">EN</button>
+      </div>
+      <span id="server-status" class="chip chip-busy"><span class="led"></span>connecting</span>
       <button id="btn-reset" class="btn btn-ghost" type="button">Reset defaults</button>
     </div>
   </header>
@@ -249,11 +250,19 @@
           <button id="btn-run" class="btn btn-primary" type="button">Run simulation</button>
           <button id="btn-validate" class="btn btn-ghost" type="button">Validate</button>
         </div>
-        <p class="hint">The run is executed asynchronously; the page polls progress and renders the result when ready.</p>
       </form>
     </aside>
 
     <section class="panel results">
+      <div class="marks" aria-hidden="true">
+        <span class="m1">+</span><span class="m2">+</span>
+        <span class="m3">+</span><span class="m4">+</span>
+      </div>
+      <div class="panel-head">
+        <h2>Results</h2>
+        <span id="result-meta" class="sheet-meta">no run yet</span>
+      </div>
+
       <div class="progress-wrap">
         <div class="progress-meta">
           <span id="stage">idle</span>
@@ -292,6 +301,7 @@
           <label class="check inline"><input id="show-traj" type="checkbox" checked> Trajectories</label>
           <label class="check inline"><input id="animate" type="checkbox" checked> Animate</label>
         </div>
+        <div class="fig-caption"><span class="fig-id">Fig. 1.1</span><span id="fig-fields">field map</span></div>
         <div class="canvas-box">
           <canvas id="field-canvas"></canvas>
         </div>
@@ -303,6 +313,7 @@
       </div>
 
       <div id="tab-particles" class="tab-panel">
+        <div class="fig-caption"><span class="fig-id">Fig. 2.1</span><span id="fig-particles">particle tracks</span></div>
         <div class="canvas-box">
           <canvas id="particle-canvas"></canvas>
         </div>
@@ -314,12 +325,14 @@
       </div>
 
       <div id="tab-efficiency" class="tab-panel">
+        <div class="fig-caption"><span class="fig-id">Fig. 3.1</span><span id="fig-eff">grade efficiency</span></div>
         <div class="canvas-box">
           <canvas id="eff-canvas"></canvas>
         </div>
       </div>
 
       <div id="tab-diagnostics" class="tab-panel">
+        <div class="fig-caption"><span class="fig-id">Fig. 4.1</span><span id="fig-diagnostics">diagnostic record</span></div>
         <div id="diagnostics" class="diagnostics">
           <p class="muted">Run a simulation to see diagnostics.</p>
         </div>
