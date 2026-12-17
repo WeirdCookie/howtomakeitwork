@@ -1,0 +1,56 @@
+# ESP2D as a systemd service through podman's Quadlet generator.
+#
+# Install on the VPS:
+#   sudo cp esp2d.container /etc/containers/systemd/
+#   sudo systemctl daemon-reload
+#   sudo systemctl start esp2d
+#
+# The image is built locally and loaded with `podman load`; nothing is pulled
+# from a registry.
+#
+# ESP2D publishes only on loopback.  The host nginx (deploy/host-nginx.conf)
+# is the single front door on port 80 for every project on this box and
+# forwards esp2d.howtomakeit.work here.  Another project = another Quadlet on
+# another loopback port + one server block; nothing here has to change.
+
+[Unit]
+Description=ESP2D electrostatic precipitator simulator
+Documentation=https://github.com/WeirdCookie/howtomakeitwork/tree/main/src/julia/esp2d
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=localhost/esp2d:latest
+ContainerName=esp2d
+PublishPort=127.0.0.1:8088:8080
+
+# Keep the nginx result cache across container restarts.
+Volume=esp2d-nginx-cache:/var/cache/nginx/esp2d
+
+# 4 vCPU / 4 GB box shared with the portfolio and future projects: give ESP2D
+# at most half the RAM, leave the rest to the host and the other apps.
+Memory=2g
+PidsLimit=256
+Environment=ESP2D_MAX_JOBS=2
+Environment=ESP2D_HEAP_HINT=1100M
+Environment=ESP2D_START_TIMEOUT=180
+
+LogDriver=journald
+LogOpt=tag=esp2d
+
+# Format-independent health check: podman ignores a Dockerfile HEALTHCHECK in
+# OCI images, but these keys work regardless of how the image was built.
+HealthCmd=curl -fsS http://127.0.0.1:8080/api/health
+HealthInterval=30s
+HealthTimeout=5s
+HealthStartPeriod=180s
+HealthRetries=3
+HealthOnFailure=kill
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

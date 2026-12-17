@@ -168,20 +168,28 @@ what you type in the form is not what goes over the wire.
 ### In a container
 
 ```bash
-podman build -t esp2d src/julia/esp2d
-podman run -d --name esp2d -p 8080:8080 --restart unless-stopped esp2d
+podman build --format docker -t localhost/esp2d:latest src/julia/esp2d
+podman run -d --name esp2d --memory=2g --cpus=4 \
+    -e ESP2D_MAX_JOBS=2 -p 127.0.0.1:8088:8080 localhost/esp2d:latest
 ```
 
 The image is nginx in front of the Julia server, everything as an unprivileged
-user. `podman logs esp2d` shows the startup banner and the request log.
+user. `JULIA_DEPOT_PATH` is `/depot` in both build and runtime stages, so the
+precompiled caches stay valid and the first visitor does not pay for JIT.
+The build pulls `docker.io/library/julia:1.13.5-bookworm` (~340 MB compressed).
 
-If you want port 80 instead of 8080 on a rootless setup, either run the pod
-rootful or drop `net.ipv4.ip_unprivileged_port_start=0` into sysctl. Binding
-below 1024 as a normal user is the only reason that is not the default here.
+For permanent operation on a shared box, `docker-compose.yml` builds the same
+image from the clone with `docker compose up -d --build`. `deploy/esp2d.container`
+is the equivalent Podman Quadlet unit: it publishes only on `127.0.0.1:8088`,
+caps the container at 2 GB and two job slots, keeps the nginx result cache in a
+volume and restarts on failure. `deploy/host-nginx.conf` is the single port-80
+front door for every project on the VPS; it serves the static portfolio and
+proxies `esp2d.howtomakeit.work` to the container. Cloudflare terminates TLS.
+The complete step-by-step deployment is in `deploy/DEPLOY.md`.
 
 ### On a plain VPS
 
-`deploy/esp2d.service` is a systemd unit that matches the container setup:
+`deploy/esp2d.service` is the non-container fallback systemd unit:
 `Restart=always`, `MemoryMax` as the last line of defence, `JULIA_DEPOT_PATH`
 in `/var/lib/esp2d`. Put the same nginx config from `deploy/nginx.conf` in
 front of it and point its `root` at wherever you checked the project out.

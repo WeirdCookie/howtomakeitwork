@@ -1,53 +1,72 @@
 # ESP2D — build with the project directory as build context:
 #   podman build -t esp2d src/julia/esp2d
-#   podman run  -d --name esp2d -p 8080:8080 --restart unless-stopped esp2d
+#   podman run -d --name esp2d -p 8080:8080 \
+#       --memory=3g --cpus=2 --restart=unless-stopped esp2d
 #
 # The image ships nginx (static files, gzip, result cache) in front of the Julia
 # server on 127.0.0.1:8081.  Both run as an unprivileged user.
+#
+# Two details matter for a small VPS:
+#   * the depot lives at /depot in BOTH stages, and the project is compiled at
+#     its final path, so the precompiled caches copied into the runtime image
+#     are still valid — no JIT burst on the first visitor;
+#   * the runtime image contains no compilers or build tools, only Julia,
+#     nginx, tini and curl (the latter for the health check).
 
-ARG JULIA_IMAGE=julia:1.13-bookworm
+ARG JULIA_IMAGE=docker.io/library/julia:1.13.5-bookworm
 
 # ------------------------------------------------------------- dependencies
 FROM ${JULIA_IMAGE} AS build
-WORKDIR /build
 
-# Manifest first, so this expensive layer survives source edits.
+# Same depot path as the runtime stage.  Julia pkgimages store absolute paths;
+# moving the depot invalidates every cache file and forces a recompile.
+ENV JULIA_DEPOT_PATH=/depot
+
+# Build at the path the runtime uses, so the project's own cache stays valid.
+WORKDIR /app/src/julia/esp2d
+
+# Manifest first: this layer survives source edits.
 COPY Project.toml Manifest.toml ./
-RUN julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
+RUN julia --project=. -e 'using Pkg; Pkg.instantiate()'
 
-COPY src   ./src
-COPY bin   ./bin
+COPY src    ./src
+COPY bin    ./bin
 COPY config ./config
-COPY test  ./test
 COPY public ./public
+
 RUN julia --project=. -e 'using Pkg; Pkg.precompile()'
 
 # ------------------------------------------------------------------ runtime
 FROM ${JULIA_IMAGE}
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends nginx tini ca-certificates \
+ && apt-get install -y --no-install-recommends nginx tini curl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && rm -f /etc/nginx/sites-enabled/default
 
 # Unprivileged service user.  nginx listens on 8080, so no
-# CAP_NET_BIND_SERVICE and no root inside the container.
+# CAP_NET_BIND_SERVICE and no root inside the container.  The nginx temp
+# directories must be writable by esp too: without that, any proxied response
+# larger than the in-memory buffers (e.g. the ~850 kB result) is buffered to
+# disk, fails with EACCES and nginx returns an empty 200.
 RUN useradd --create-home --shell /usr/sbin/nologin esp \
- && mkdir -p /app /var/cache/nginx/esp2d \
+ && mkdir -p /app /depot /var/cache/nginx/esp2d \
              /tmp/nginx-client-body /tmp/nginx-proxy \
              /tmp/nginx-fastcgi /tmp/nginx-uwsgi /tmp/nginx-scgi \
- && chown -R esp:esp /app /var/cache/nginx
+ && chown -R esp:esp /app /depot /var/cache/nginx \
+              /tmp/nginx-client-body /tmp/nginx-proxy \
+              /tmp/nginx-fastcgi /tmp/nginx-uwsgi /tmp/nginx-scgi
 
-# Precompiled depot: no package download and no JIT on the first request.
-COPY --from=build --chown=esp:esp /root/.julia /home/esp/.julia
+# Precompiled depot and application, both at the paths they were built at.
+COPY --from=build --chown=esp:esp /depot                    /depot
+COPY --from=build --chown=esp:esp /app/src/julia/esp2d      /app/src/julia/esp2d
 
-COPY --chown=esp:esp . /app/src/julia/esp2d
 COPY deploy/nginx.conf    /etc/nginx/nginx.conf
 COPY deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 755 /usr/local/bin/entrypoint.sh \
  && chown esp:esp /etc/nginx/nginx.conf
 
-ENV JULIA_DEPOT_PATH=/home/esp/.julia \
+ENV JULIA_DEPOT_PATH=/depot \
     OPENBLAS_NUM_THREADS=1 \
     APP_DIR=/app/src/julia/esp2d \
     ESP2D_HOST=127.0.0.1 \
@@ -56,5 +75,12 @@ ENV JULIA_DEPOT_PATH=/home/esp/.julia \
 USER esp
 WORKDIR /app
 EXPOSE 8080
+
+# A dead backend must be visible to podman/systemd instead of a container that
+# keeps running while every request returns 502.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8080/api/health || exit 1
+
+STOPSIGNAL SIGTERM
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]

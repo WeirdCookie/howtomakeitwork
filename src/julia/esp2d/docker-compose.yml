@@ -1,0 +1,53 @@
+# ESP2D — Docker Compose deployment, built from the git clone on the server.
+#
+#   cd src/julia/esp2d
+#   docker compose up -d --build
+#
+# The image is the same Containerfile that Podman uses.  The app publishes only
+# on loopback; the host nginx (deploy/host-nginx.conf) is the single port-80
+# front door and proxies esp2d.howtomakeit.work to 127.0.0.1:8088.
+
+services:
+  esp2d:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: esp2d:latest
+    container_name: esp2d
+    restart: unless-stopped
+
+    # Only the host nginx may reach the app.  Never publish this on 0.0.0.0.
+    ports:
+      - "127.0.0.1:8088:8080"
+
+    environment:
+      ESP2D_MAX_JOBS: "2"
+      ESP2D_HEAP_HINT: "1100M"
+      ESP2D_START_TIMEOUT: "180"
+
+    # 4 GB box shared with the portfolio and future projects.
+    mem_limit: 2g
+    pids_limit: 256
+
+    # Keep the nginx result cache across container restarts.
+    volumes:
+      - esp2d-nginx-cache:/var/cache/nginx/esp2d
+
+    # Give the entrypoint time to stop Julia and nginx cleanly.
+    stop_grace_period: 30s
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 180s
+      retries: 3
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  esp2d-nginx-cache:

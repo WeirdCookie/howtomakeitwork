@@ -1,0 +1,11 @@
+# Only what the image actually needs.  Keep the build context small and make
+# sure a local test run or an editor backup never ends up in the layer.
+.git
+.gitignore
+test
+README.md
+*.md
+deploy/*.service
+deploy/*.quadlet
+*.log
+*.tmp

@@ -1,4 +1,4 @@
-const clock = document.querySelector('#clock');
+const clock = document.getElementById('clock');
 
 function updateClock() {
     const now = new Date();
