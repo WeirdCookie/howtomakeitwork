@@ -184,7 +184,9 @@ is the equivalent Podman Quadlet unit: it publishes only on `127.0.0.1:8088`,
 caps the container at 2 GB and two job slots, keeps the nginx result cache in a
 volume and restarts on failure. `deploy/host-nginx.conf` is the single port-80
 front door for every project on the VPS; it serves the static portfolio and
-proxies `esp2d.howtomakeit.work` to the container. Cloudflare terminates TLS.
+proxies `howtomakeit.work/projects/esp2d/` to the container. Cloudflare
+terminates TLS. Static pages in `website/projects/` are served under
+`/projects/` from the same clone.
 The complete step-by-step deployment, including the 30-second systemd timer
 that pulls and applies every push to `main`, is in `deploy/DEPLOY.md`.
 

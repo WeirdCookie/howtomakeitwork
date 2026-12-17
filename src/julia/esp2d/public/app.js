@@ -1637,7 +1637,7 @@ async function refreshPreview() {
   const seq = ++state.previewSeq;
   try {
     const cfg = buildConfig();
-    const res = await postJSON("/api/preview", { config: cfg });
+    const res = await postJSON("api/preview", { config: cfg });
     if (seq !== state.previewSeq || state.running) return;
     state.preview = res;
     state.previewStale = false;
@@ -1674,7 +1674,7 @@ async function runSimulation() {
   const meta = $("result-meta");
   if (meta) setT(meta, "run in progress");
   try {
-    const job = await postJSON("/api/jobs", { config: cfg });
+    const job = await postJSON("api/jobs", { config: cfg });
     state.jobId = job.id;
     pollJob(job.id);
   } catch (err) {
@@ -1688,7 +1688,7 @@ async function runSimulation() {
 async function pollJob(id) {
   try {
     while (state.jobId === id) {
-      const job = await getJSON(`/api/jobs/${encodeURIComponent(id)}`);
+      const job = await getJSON(`api/jobs/${encodeURIComponent(id)}`);
       if (state.jobId !== id) return;
       // The solver reports its last progress line ("done — complete") before
       // the job record flips to done; don't show "done" while still polling.
@@ -1726,7 +1726,7 @@ async function pollJob(id) {
 async function validateConfig() {
   try {
     const cfg = buildConfig();
-    const out = await postJSON("/api/validate", { config: cfg });
+    const out = await postJSON("api/validate", { config: cfg });
     if (out.config) applyConfig(out.config);
     state.resultDirty = true;
     schedulePreview();
@@ -1738,7 +1738,7 @@ async function validateConfig() {
 
 async function loadDefaultConfig() {
   try {
-    const cfg = await getJSON("/api/config/default");
+    const cfg = await getJSON("api/config/default");
     applyConfig(cfg);
     $("preset").value = "";
     state.resultDirty = true;
@@ -1832,9 +1832,9 @@ async function init() {
   drawPlaceholder($("field-canvas"), t("loading preview…"));
 
   const [health, defaults, presets] = await Promise.allSettled([
-    getJSON("/api/health"),
-    getJSON("/api/config/default"),
-    getJSON("/api/presets"),
+    getJSON("api/health"),
+    getJSON("api/config/default"),
+    getJSON("api/presets"),
   ]);
 
   if (health.status === "fulfilled") {

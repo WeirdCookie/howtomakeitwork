@@ -4,8 +4,8 @@
 #   docker compose up -d --build
 #
 # The image is the same Containerfile that Podman uses.  The app publishes only
-# on loopback; the host nginx (deploy/host-nginx.conf) is the single port-80
-# front door and proxies esp2d.howtomakeit.work to 127.0.0.1:8088.
+# on 127.0.0.1:8088; the host nginx (deploy/host-nginx.conf) is the single
+# port-80 front door and serves it at howtomakeit.work/projects/esp2d/.
 
 services:
   esp2d:

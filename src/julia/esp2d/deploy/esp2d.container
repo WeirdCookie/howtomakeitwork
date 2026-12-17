@@ -10,8 +10,8 @@
 #
 # ESP2D publishes only on loopback.  The host nginx (deploy/host-nginx.conf)
 # is the single front door on port 80 for every project on this box and
-# forwards esp2d.howtomakeit.work here.  Another project = another Quadlet on
-# another loopback port + one server block; nothing here has to change.
+# forwards howtomakeit.work/projects/esp2d/ here.  Another project = another
+# Quadlet on another loopback port + one location block; nothing here changes.
 
 [Unit]
 Description=ESP2D electrostatic precipitator simulator
