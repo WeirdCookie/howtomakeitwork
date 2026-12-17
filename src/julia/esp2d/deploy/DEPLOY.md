@@ -114,7 +114,55 @@ the QR code on the slides must point to.
 If Cloudflare still shows the old page, purge the cache:
 Cloudflare → Caching → Purge Everything.
 
-## 6. Updating later
+## 6. Automatic deploys on every git push
+
+A systemd timer checks GitHub every 30 seconds. Pushing to `main` is all you
+do — no SSH, no manual pull:
+
+| Changed in the push | What the timer does |
+| --- | --- |
+| anything under `website/` | `git reset --hard` updates the files nginx serves |
+| `src/julia/esp2d/` app files | rebuilds and recreates the Docker Compose container |
+| `src/julia/esp2d/deploy/host-nginx.conf` | installs it, runs `nginx -t`, reloads nginx |
+| docs, tests, this script | pulls, nothing else |
+
+Install the timer once on the VPS:
+
+```bash
+install -m 644 /opt/howtomakeitwork/src/julia/esp2d/deploy/auto-deploy.service \
+        /etc/systemd/system/auto-deploy.service
+install -m 644 /opt/howtomakeitwork/src/julia/esp2d/deploy/auto-deploy.timer \
+        /etc/systemd/system/auto-deploy.timer
+
+systemctl daemon-reload
+systemctl enable --now auto-deploy.timer
+
+systemctl list-timers auto-deploy.timer --no-pager
+```
+
+Logs and a manual trigger:
+
+```bash
+journalctl -u auto-deploy -f          # live
+journalctl -u auto-deploy -n 50       # recent
+systemctl start auto-deploy.service   # check right now instead of waiting
+```
+
+Notes:
+
+- The clone at `/opt/howtomakeitwork` is a **deploy target**. Do not edit files
+  there by hand: the next run overwrites local changes with `origin/main`.
+- The timer only reads from GitHub over HTTPS; no webhook port and no
+  credentials are stored on the server. Pulls lag a push by at most ~30 s.
+- The website is served with `Cache-Control: no-cache` for HTML, CSS and JS,
+  so the next page load revalidates. If Cloudflare still shows an old asset,
+  purge the cache once.
+- The timer script is written for the Docker Compose path. If you picked the
+  Podman alternative below, replace the `docker compose up -d --build` line in
+  `auto-deploy.sh` with `podman build --format docker -t localhost/esp2d:latest .`
+  followed by `systemctl restart esp2d`.
+
+### Manual update (still works)
 
 ```bash
 ssh root@SERVER_IP
@@ -124,10 +172,7 @@ cd src/julia/esp2d
 docker compose up -d --build
 ```
 
-Compose rebuilds the image from the new commit and recreates the container.
-The nginx result cache lives in the `esp2d-nginx-cache` volume and survives
-restarts. The portfolio updates automatically because nginx serves it from the
-clone.
+The portfolio updates automatically because nginx serves it from the clone.
 
 ## 7. Podman / Quadlet alternative (tested locally)
 

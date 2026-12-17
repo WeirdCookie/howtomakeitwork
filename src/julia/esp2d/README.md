@@ -185,7 +185,8 @@ caps the container at 2 GB and two job slots, keeps the nginx result cache in a
 volume and restarts on failure. `deploy/host-nginx.conf` is the single port-80
 front door for every project on the VPS; it serves the static portfolio and
 proxies `esp2d.howtomakeit.work` to the container. Cloudflare terminates TLS.
-The complete step-by-step deployment is in `deploy/DEPLOY.md`.
+The complete step-by-step deployment, including the 30-second systemd timer
+that pulls and applies every push to `main`, is in `deploy/DEPLOY.md`.
 
 ### On a plain VPS
 

@@ -1,0 +1,11 @@
+[Unit]
+Description=Pull and deploy howtomakeit.work from GitHub
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/howtomakeitwork/src/julia/esp2d/deploy/auto-deploy.sh
+TimeoutStartSec=900
+Nice=10
+IOSchedulingClass=idle
