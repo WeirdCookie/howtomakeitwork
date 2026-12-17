@@ -576,6 +576,7 @@ function renderBadge() {
   const b = state.badge;
   if (!b) return;
   const el = $("server-status");
+  if (!el) return;
   el.dataset.en = b.en;
   el.className = `chip chip-${b.kind}`;
   el.innerHTML = `<span class="led"></span>${escapeHtml(t(b.en))}`;
